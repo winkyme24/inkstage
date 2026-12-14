@@ -22,6 +22,7 @@ class EmailIdentity:
                 .join(User, LoginSession.user_id == User.id)
                 .where(
                     LoginSession.token_hash == token_digest(token),
+                    LoginSession.key_hash.is_(None),
                     LoginSession.expires_at > utc_now(),
                     User.status == Status.ACTIVE,
                 )

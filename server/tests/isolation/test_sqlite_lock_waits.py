@@ -22,13 +22,14 @@ from app.db import session as database
 from app.db.models import User
 from app.db.session import SessionDependency, make_session_factory, write_session
 from app.services.projects import project_repository
-from tests.accounts.conftest import AccountFactory
 from tests.async_wait import active_timeout
+from tests.isolation.registry import AccountFactory
 from tests.isolation.test_adoption import item_path, make_node, proposal
 from tests.isolation.test_assist import ADOPTIONS, BODY, PREFIX, enqueue, terminal
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_bundles import IMPORT, empty_bundle
 from tests.isolation.test_restore_records import Configured
+from tests.test_identities import set_test_locale, sign_in
 
 
 def session_factory_calls(source: str) -> list[int]:
@@ -113,15 +114,13 @@ async def test_forty_writers_share_one_sqlite_file(
     ) -> tuple[Response, int, str]:
         return await client.post(path, json=body), status, lookup
 
-    async def sign_in(email: str) -> Response:
+    async def sign_in_separately(user_id: UUID) -> Response:
         async with AsyncClient(
             transport=ASGITransport(app=app),
             base_url="http://127.0.0.1:8000",
             headers={"Origin": "http://127.0.0.1:8000"},
         ) as separate:
-            response = await separate.post(
-                "/api/local/test-session", json={"email": email}
-            )
+            response = await sign_in(separate, user_id)
             if response.is_success:
                 assert (await separate.get("/api/current-user")).status_code == 200
             return response
@@ -178,7 +177,8 @@ async def test_forty_writers_share_one_sqlite_file(
                             tasks.create_task(post(rules, {"text": title}, 201, rules))
                         )
                 logins = [
-                    tasks.create_task(sign_in(user.email)) for user in sign_in_users
+                    tasks.create_task(sign_in_separately(user.id))
+                    for user in sign_in_users
                 ]
                 # Read committed state while the write lock is still held.
                 current = await client.get(base)
@@ -227,9 +227,7 @@ async def test_lock_wait_expires_with_localized_error_and_clean_retry(
     if engine.dialect.name != "sqlite":
         pytest.skip("SQLite write contention")
     owner, project, _, _ = configured
-    assert (
-        await client.put("/api/local/settings/locale", json={"locale": "zh-CN"})
-    ).status_code == 204
+    await set_test_locale(engine, configured[0], "zh-CN")
     monkeypatch.setattr(database, "SQLITE_BUSY_MS", 80)
     monkeypatch.setattr(database, "SQLITE_REQUEST_SECONDS", 0.25)
     factory = (

@@ -11,13 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import CurrentUser
 from app.core.config import Locale, Settings
 from app.core.errors import AppError
+from app.core.identity import revoke_sessions
 from app.core.permissions import Role
 from app.core.security import LoginThrottle, Passwords, token_digest
 from app.core.user_text import UserText, reject_controls
 from app.db.base import utc_now
 from app.db.models.accounts import LoginSession, Status, User
 from app.db.session import SessionDependency, WriteSession, write_session
-from app.services.accounts import normalize_email, revoke_sessions
+from app.services.accounts import normalize_email
 
 router = APIRouter()
 COOKIE_NAME = "inkstage_session"

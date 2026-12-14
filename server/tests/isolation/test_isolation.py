@@ -18,8 +18,8 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.orm import DeclarativeBase, Mapper, aliased
 
+from app.core.identity.local import LocalOwner
 from app.core.ownership import OwnedMixin, OwnedRepository, ProjectChildMixin, unscoped
-from app.core.permissions import Role
 from app.db.base import Base
 from app.db.models import (
     Credential,
@@ -41,8 +41,8 @@ from app.db.models import (
 )
 from app.db.session import make_session_factory
 from app.services.projects import project_children, project_repository
-from tests.accounts.conftest import AccountFactory
-from tests.test_identities import login
+from tests.isolation.registry import AccountFactory
+from tests.test_identities import IsolationIdentity, login
 
 from .registry import Resource, extension_contributions
 from .test_assist import ASSIST_REGISTRY, ASSIST_ROUTES
@@ -244,15 +244,17 @@ def assert_route_coverage(app: FastAPI) -> None:
         covered.update(resource.routes)
     for history in HISTORY_REGISTRY.values():
         covered.update(history.routes)
-    assert not ROUTE_ALLOW_LIST.keys() & contributions.route_allow_list.keys()
-    exempt = ROUTE_ALLOW_LIST.keys() | contributions.route_allow_list.keys()
-    if ("POST", "/api/local/test-session") in actual:
-        # The installed test identity replaces the personal session routes.
+    exempt = set(ROUTE_ALLOW_LIST)
+    if not isinstance(app.state.identity, LocalOwner):
         exempt = {
             (method, path)
             for method, path in exempt
             if not path.startswith("/api/local/")
-        } | {("POST", "/api/local/test-session"), ("PUT", "/api/local/settings/locale")}
+        }
+    if isinstance(app.state.identity, IsolationIdentity):
+        exempt |= {("POST", "/api/local/test-session")}
+    assert not exempt & contributions.route_allow_list.keys()
+    exempt |= contributions.route_allow_list.keys()
     assert not covered & exempt, "Isolation-covered routes must not be exempt"
     uncovered = actual - covered - exempt
     assert not uncovered, f"Uncovered routes: {sorted(uncovered)}"
@@ -312,8 +314,13 @@ def test_isolation_registry_covers_all_owned_models() -> None:
         }  # Internal queue exercised by the metering isolation tests.
     )
     owned_tables = {model.__tablename__ for model in owned}
-    assert not owned_tables & INFRASTRUCTURE_TABLES
-    assert set(Base.metadata.tables) == owned_tables | INFRASTRUCTURE_TABLES
+    infrastructure = (
+        INFRASTRUCTURE_TABLES | extension_contributions().account_tables.keys()
+    )
+    assert not owned_tables & infrastructure
+    assert set(Base.metadata.tables) == owned_tables | infrastructure
+    for name in infrastructure:
+        assert "owner_id" not in Base.metadata.tables[name].c, name
 
 
 def test_infrastructure_models_have_no_relationship_to_owned_models() -> None:
@@ -353,19 +360,19 @@ def test_owned_foreign_keys_keep_references_within_owner() -> None:
 @pytest.mark.parametrize(
     "resource", REGISTRY.values(), ids=[model.__tablename__ for model in REGISTRY]
 )
-@pytest.mark.parametrize("other_role", [Role.USER, Role.ADMIN])
+@pytest.mark.parametrize("management", [False, True], ids=["ordinary", "management"])
 async def test_cross_owner_isolation(
     resource: Resource,
-    other_role: Role,
+    management: bool,
     client: AsyncClient,
     account_factory: AccountFactory,
 ) -> None:
-    await assert_cross_owner_isolation(resource, other_role, client, account_factory)
+    await assert_cross_owner_isolation(resource, management, client, account_factory)
 
 
 async def assert_cross_owner_isolation(
     resource: Resource,
-    other_role: Role,
+    management: bool,
     client: AsyncClient,
     account_factory: AccountFactory,
 ) -> None:
@@ -379,8 +386,8 @@ async def assert_cross_owner_isolation(
         return payload
 
     owner = await account_factory()
-    other = await account_factory(other_role)
-    await login(client, owner.email)
+    other = await account_factory(management=management)
+    await login(client, owner.id)
     parent_id = await resource.parent(client) if resource.parent else None
     collection = resource.collection.format(project_id=parent_id)
     created = await client.post(collection, json=resource.create_body)
@@ -389,7 +396,7 @@ async def assert_cross_owner_isolation(
     assert (await items(collection))[0]["id"] == identifier
 
     client.cookies.clear()
-    await login(client, other.email)
+    await login(client, other.id)
     own_parent_id = await resource.parent(client) if resource.parent else None
     own_collection = resource.collection.format(project_id=own_parent_id)
     assert await items(own_collection) == []
@@ -436,25 +443,25 @@ async def assert_cross_owner_isolation(
             assert foreign.json()["error"]["code"] == "not_found"
 
     client.cookies.clear()
-    await login(client, owner.email)
+    await login(client, owner.id)
     assert (await items(collection))[0]["id"] == identifier
     for template in resource.extra_reads:
         response = await client.get(template.format(project_id=parent_id))
         assert response.status_code == 200 and response.json()
 
 
-@pytest.mark.parametrize("other_role", [Role.USER, Role.ADMIN])
+@pytest.mark.parametrize("management", [False, True], ids=["ordinary", "management"])
 async def test_settings_isolation(
-    other_role: Role, client: AsyncClient, account_factory: AccountFactory
+    management: bool, client: AsyncClient, account_factory: AccountFactory
 ) -> None:
     owner = await account_factory()
-    other = await account_factory(other_role)
-    await login(client, owner.email)
+    other = await account_factory(management=management)
+    await login(client, owner.id)
     path = SETTINGS_PATH.format(project_id=await create_project(client))
     assert (await client.put(path, json={"theme": "Invented theme"})).status_code == 200
 
     client.cookies.clear()
-    await login(client, other.email)
+    await login(client, other.id)
     for method in ("GET", "PUT"):
         kwargs = {"json": {"theme": "Unauthorized edit"}} if method == "PUT" else {}
         response = await client.request(method, path, **kwargs)
@@ -462,7 +469,7 @@ async def test_settings_isolation(
         assert response.json()["error"]["code"] == "not_found"
 
     client.cookies.clear()
-    await login(client, owner.email)
+    await login(client, owner.id)
     assert (await client.get(path)).json()["theme"] == "Invented theme"
 
 
@@ -607,16 +614,16 @@ async def test_project_child_cannot_move_projects_on_flush(
 
 
 @pytest.mark.parametrize("history", HISTORY_REGISTRY.values())
-@pytest.mark.parametrize("other_role", [Role.USER, Role.ADMIN])
+@pytest.mark.parametrize("management", [False, True], ids=["ordinary", "management"])
 async def test_history_isolation(
     history: HistoryResource,
-    other_role: Role,
+    management: bool,
     client: AsyncClient,
     account_factory: AccountFactory,
 ) -> None:
     owner = await account_factory()
-    other = await account_factory(other_role)
-    await login(client, owner.email)
+    other = await account_factory(management=management)
+    await login(client, owner.id)
     assert history.parent.parent is not None
     project_id = await history.parent.parent(client)
     created = await client.post(
@@ -629,7 +636,7 @@ async def test_history_isolation(
     assert (await client.get(own_history)).json()[0]["revision"] == 1
 
     client.cookies.clear()
-    await login(client, other.email)
+    await login(client, other.id)
     other_project = await history.parent.parent(client)
     for parent in (project_id, other_project):
         for method, template in history.routes:
@@ -642,7 +649,7 @@ async def test_history_isolation(
             assert response.json()["error"]["code"] == "not_found"
 
     client.cookies.clear()
-    await login(client, owner.email)
+    await login(client, owner.id)
     assert (await client.delete(f"/api/projects/{project_id}")).status_code == 204
     collection = history.parent.collection.format(project_id=project_id)
     item = history.parent.item.format(project_id=project_id, **parameters)

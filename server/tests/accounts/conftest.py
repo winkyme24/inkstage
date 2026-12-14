@@ -22,24 +22,34 @@ AccountFactory = Callable[..., Awaitable[User]]
 
 
 @pytest.fixture(autouse=True)
-def legacy_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+def legacy_identity(
+    monkeypatch: pytest.MonkeyPatch, replace_extension_entry_points: pytest.MonkeyPatch
+) -> None:
     # Keep testing the unmounted implementation until P3 removes it.
     install_identity(monkeypatch, EmailIdentity)
 
 
-async def clear_postgresql_accounts(url: str) -> None:
+@pytest.fixture(scope="session")
+def migrated_account_tables(migrated_account_db: Path | None) -> dict[str, bool]:
+    # Extension discovery during migration maps the installed tables before a
+    # particular test can replace the entry points and remove their mappings.
+    return {
+        mapper.local_table.name: issubclass(mapper.class_, AppendOnlyMixin)
+        for mapper in Base.registry.mappers
+    }
+
+
+async def clear_postgresql_accounts(url: str, migrated_tables: dict[str, bool]) -> None:
     engine = make_engine(url)
     try:
         quote = engine.dialect.identifier_preparer.quote
         protected = [
             (quote(name), quote(f"{name}_no_truncate"))
             for name in sorted(
-                mapper.local_table.name
-                for mapper in Base.registry.mappers
-                if issubclass(mapper.class_, AppendOnlyMixin)
+                name for name, append_only in migrated_tables.items() if append_only
             )
         ]
-        tables = ", ".join(quote(table.name) for table in Base.metadata.tables.values())
+        tables = ", ".join(quote(name) for name in migrated_tables)
         # Keep the production guards enabled during tests. Disabling, truncating, and
         # re-enabling in one transaction also restores the guards if cleanup fails.
         async with engine.begin() as connection:
@@ -59,6 +69,7 @@ async def clear_postgresql_accounts(url: str) -> None:
 @pytest.fixture(autouse=True)
 async def account_db(
     migrated_account_db: Path | None,
+    migrated_account_tables: dict[str, bool],
     settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[None]:
@@ -70,7 +81,9 @@ async def account_db(
         yield
     finally:
         if migrated_account_db is None:
-            await clear_postgresql_accounts(settings.database_url)
+            await clear_postgresql_accounts(
+                settings.database_url, migrated_account_tables
+            )
 
 
 @pytest.fixture

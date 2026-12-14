@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import and_, false, or_, select, true
@@ -37,6 +39,9 @@ FIELDS = frozenset(
         "encrypted_key",
     }
 )
+EXTENSION_DETAIL_KEYS = frozenset(
+    {"fields", "actor_id", "target_id", "user_id", "session_id"}
+)
 
 
 def safe_details(details: dict[str, object]) -> dict[str, object]:
@@ -50,7 +55,43 @@ def safe_details(details: dict[str, object]) -> dict[str, object]:
             UUID(value)
         else:
             raise ValueError("Audit details may contain ids and field names only")
-    return details
+    # Keep the validated list independent of the caller's mutable input.
+    return {
+        key: value.copy() if isinstance(value, list) else value
+        for key, value in details.items()
+    }
+
+
+@dataclass(frozen=True)
+class ExtensionAudit:
+    actions: frozenset[str] = frozenset()
+
+    def record(
+        self,
+        session: AsyncSession,
+        *,
+        actor_id: UUID,
+        action: str,
+        target_type: str,
+        target_id: UUID,
+        details: dict[str, object],
+    ) -> AuditLog:
+        if action not in self.actions or target_type not in {"user", "session"}:
+            raise ValueError("Unknown extension audit action or target type")
+        if not isinstance(actor_id, UUID) or not isinstance(target_id, UUID):
+            raise ValueError("Extension audit entries require actor and target ids")
+        if details.keys() - EXTENSION_DETAIL_KEYS:
+            raise ValueError("Unknown extension audit detail key")
+        entry = AuditLog(
+            actor_id=actor_id,
+            actor_role="system",  # Legacy storage placeholder until P5.
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            details=safe_details(details),
+        )
+        session.add(entry)
+        return entry
 
 
 def record(
@@ -114,3 +155,34 @@ async def list_entries(
             )
         ).all()
     )
+
+
+@dataclass(frozen=True)
+class AuditEntry:
+    id: UUID
+    created_at: datetime
+    actor_id: UUID | None
+    action: str
+    target_type: str
+    target_id: UUID | None
+    details: dict[str, object]
+
+
+async def read_entries(
+    session: AsyncSession, *, limit: int = 50, before: UUID | None = None
+) -> list[AuditEntry]:
+    """Read audit metadata after the caller has authorized access."""
+    if not 1 <= limit <= 100:
+        raise ValueError("Audit page size must be between 1 and 100")
+    return [
+        AuditEntry(
+            row.id,
+            row.created_at,
+            row.actor_id,
+            row.action,
+            row.target_type,
+            row.target_id,
+            safe_details(row.details),
+        )
+        for row in await list_entries(session, limit, before)
+    ]

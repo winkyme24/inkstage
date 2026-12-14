@@ -16,7 +16,6 @@ from sqlalchemy.schema import DropTable
 
 from app.cli import main
 from app.core.config import Settings
-from app.core.permissions import Role
 from app.db.base import Base
 from app.db.migrations.batch import batch_foreign_keys
 from app.db.migrations.runner import MigrationError, current_revisions, migration_plan
@@ -24,7 +23,6 @@ from app.extensions.loader import ExtensionLoadError, discover_extensions
 from app.launch_backup import prepare_database
 from app.launch_messages import LaunchError
 from app.main import create_app
-from tests.accounts.conftest import AccountFactory
 from tests.async_wait import wait_with_active_timeout
 from tests.extension_data_sample import (
     COLLECTION,
@@ -33,7 +31,7 @@ from tests.extension_data_sample import (
     map_sample_run,
 )
 from tests.isolation import registry
-from tests.isolation.registry import IsolationContribution, Resource
+from tests.isolation.registry import AccountFactory, IsolationContribution, Resource
 from tests.isolation.test_isolation import (
     assert_cross_owner_isolation,
     assert_extension_guards,
@@ -139,14 +137,14 @@ async def test_migrations_and_restart(
         await asyncio.to_thread(prepare_database, settings, None)
 
 
-@pytest.mark.parametrize("role", [Role.USER, Role.ADMIN])
+@pytest.mark.parametrize("management", [False, True], ids=["ordinary", "management"])
 async def test_sample_uses_generic_isolation_checks(
     migrated_sample: DataSample,
     settings: Settings,
     account_factory: AccountFactory,
     engine: AsyncEngine,
     replace_extension_entry_points: pytest.MonkeyPatch,
-    role: Role,
+    management: bool,
 ) -> None:
     assert_model_coverage()
     assert_owned_keys()
@@ -162,7 +160,9 @@ async def test_sample_uses_generic_isolation_checks(
         ) as client,
     ):
         assert_route_coverage(app)
-        await assert_cross_owner_isolation(RESOURCE, role, client, account_factory)
+        await assert_cross_owner_isolation(
+            RESOURCE, management, client, account_factory
+        )
         without_resource = IsolationContribution({}, ALLOW_LIST)
         replace_extension_entry_points.setattr(
             registry,
@@ -218,7 +218,7 @@ async def test_interrupt_in_deletion_transaction(
             headers={"Origin": "http://127.0.0.1:8000"},
         ) as client,
     ):
-        await login(client, owner.email)
+        await login(client, owner.id)
         extensions = [
             entry
             for entry in (await client.get("/api/extensions")).json()
@@ -268,7 +268,7 @@ async def test_bundle_and_removing_extension(
             headers={"Origin": "http://127.0.0.1:8000"},
         ) as client,
     ):
-        await login(client, owner.email)
+        await login(client, owner.id)
         project = await create_project(client)
         collection = RESOURCE.collection.format(project_id=project)
         run = (await client.post(collection)).json()["id"]
@@ -297,7 +297,7 @@ async def test_bundle_and_removing_extension(
             headers={"Origin": "http://127.0.0.1:8000"},
         ) as client,
     ):
-        await login(client, owner.email)
+        await login(client, owner.id)
         standalone_bundle = (await download(client, export_path)).json()
         original_bundle = exported.json()
         assert standalone_bundle.pop("exported_at")
@@ -353,7 +353,7 @@ async def test_core_batch_rebuild_preserves_extension_rows(
             headers={"Origin": "http://127.0.0.1:8000"},
         ) as client,
     ):
-        await login(client, owner.email)
+        await login(client, owner.id)
         project = await create_project(client)
         rows = RESOURCE.collection.format(project_id=project)
         assert (await client.post(rows)).status_code == 202

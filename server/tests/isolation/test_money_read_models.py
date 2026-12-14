@@ -9,8 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai import usage_totals
 from app.ai.metering import actions, calls, usage
 from app.ai.types import UNITS
-from app.core.permissions import Role
-from tests.accounts.conftest import AccountFactory
+from tests.isolation.registry import AccountFactory
 from tests.test_identities import login
 
 
@@ -58,7 +57,7 @@ async def test_monthly_usage_exact_totals_and_revoked_labels(
     # Force several SQL buckets in a small fixture.
     monkeypatch.setattr(usage_totals, "BUCKET_BITS", 0)
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
 
     async def key(label: str) -> UUID:
         response = await client.post(
@@ -74,9 +73,9 @@ async def test_monthly_usage_exact_totals_and_revoked_labels(
     assert [
         entry["id"] for entry in (await client.get("/api/me/credentials")).json()
     ] == [str(active)]
-    other = await account_factory(Role.ADMIN)
+    other = await account_factory(management=True)
     client.cookies.clear()
-    await login(client, other.email)
+    await login(client, other.id)
     foreign = await key("Foreign sample")
 
     # January evening and March morning locally both fall in February UTC.
@@ -131,7 +130,7 @@ async def test_monthly_usage_exact_totals_and_revoked_labels(
     actions_path = "/api/me/usage/actions"
     assert (await client.get(f"{actions_path}/{action.id}")).status_code == 404
     client.cookies.clear()
-    await login(client, owner.email)
+    await login(client, owner.id)
     result = await client.get(summary, params=params)
     assert result.status_code == 200, result.text
     report = result.json()

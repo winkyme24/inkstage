@@ -12,8 +12,8 @@ from app.core.ownership import unscoped
 from app.db.models import Project
 from app.db.session import make_session_factory
 from app.services.projects import project_repository
-from tests.accounts.conftest import AccountFactory
 from tests.async_wait import active_timeout
+from tests.isolation.registry import AccountFactory
 from tests.test_identities import login
 
 from .test_isolation import create_project
@@ -23,7 +23,7 @@ async def test_rename_waits_for_the_current_writer(
     app: FastAPI, client: AsyncClient, account_factory: AccountFactory
 ) -> None:
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     project_id = await create_project(client)
     path = f"/api/projects/{project_id}"
     writer = app.state.write_session_factory
@@ -66,7 +66,7 @@ async def test_project_crud_and_pagination(
 ) -> None:
     increasing_created_at(Project.__table__.c.created_at)
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     ids = [str(await create_project(client)) for _ in range(3)]
     first = await client.get("/api/projects", params={"limit": 2})
     second = await client.get("/api/projects", params={"limit": 2, "offset": 2})
@@ -106,7 +106,7 @@ async def test_project_name_control_characters(
     client: AsyncClient, account_factory: AccountFactory
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     for char in ("\x00", "\x0b", "\x1f"):
         rejected = await client.post(
             "/api/projects",

@@ -282,7 +282,7 @@ async def test_registry_layout_export_and_isolation(
 
     other = await account_factory()
     client.cookies.clear()
-    await login(client, other.email)
+    await login(client, other.id)
     await send(client, "GET", f"{screenplay}/report", status=404)
     await send(
         client, "GET", f"{screenplay}/export", params={"format": "docx"}, status=404

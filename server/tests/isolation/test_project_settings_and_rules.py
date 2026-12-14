@@ -12,7 +12,7 @@ from app.db.base import utc_now
 from app.db.models import ProjectRule
 from app.db.session import make_session_factory
 from app.services.projects import project_repository
-from tests.accounts.conftest import AccountFactory
+from tests.isolation.registry import AccountFactory
 from tests.test_identities import login
 
 from .test_isolation import RULE_BODY, SETTINGS_PATH, create_project
@@ -31,7 +31,7 @@ DEFAULTS = {
 @pytest.fixture
 async def project_id(client: AsyncClient, account_factory: AccountFactory) -> UUID:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     return await create_project(client)
 
 
@@ -112,7 +112,7 @@ async def test_legacy_settings_upgrade_is_read_only(
     version: int,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     project_id = await create_project(client)
     legacy = {"schema_version": version, "theme": "Invented legacy theme"}
     sessions = make_session_factory(engine)

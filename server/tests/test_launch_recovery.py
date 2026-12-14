@@ -24,8 +24,10 @@ _MAIN = """
 import sys
 from app import launch_messages
 from app.core.config import Settings
+from app.extensions import loader
 from app.launch import main
 Settings.model_config["env_file"] = None
+loader.entry_points = lambda **_: ()
 launch_messages._language = lambda: "en"
 raise SystemExit(main(sys.argv[1:]))
 """

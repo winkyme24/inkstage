@@ -19,6 +19,7 @@ from tests.isolation.test_scene_generation import (
     see_progress,
     setup,
 )
+from tests.test_identities import set_test_locale
 
 
 async def preview(client, project, scene_id):
@@ -228,18 +229,12 @@ def test_estimate_low_end_uses_the_smallest_uncut_share_of_the_target():
 
 
 async def test_budget_confirmation_is_fresh_explicit_and_single_use(
-    app, client, configured, monkeypatch
+    app, client, configured, monkeypatch, engine
 ):
     _, project, _, _ = configured
     scene = await make_scene(client, project)
     await set_budget(client, project, "0")
-    await send(
-        client,
-        "PUT",
-        "/api/local/settings/locale",
-        status=204,
-        json={"locale": "zh-CN"},
-    )
+    await set_test_locale(engine, configured[0], "zh-CN")
     fake = setup(app, configured, [Shot("A bell rang.")])
     url = PREFIX.format(project_id=project)
     original = run_body(scene["id"])
