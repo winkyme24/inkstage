@@ -14,8 +14,8 @@
 </p>
 
 <p align="center">
-  <i>An open-source, scene-centered creative workshop where an AI crew helps you build stories that hold up —<br>
-  and turn them into novels, screenplays, storyboards, comics, audio and video.</i>
+  <i>An open-source, scene-centered writing workshop: plan, write and revise a story that holds up,<br>
+  with AI help on your own model keys, and turn it into a novel or a screenplay.</i>
 </p>
 
 ---
@@ -38,7 +38,7 @@ With a remote model, the text a tool needs is sent to the provider you configure
 
 ### Still in development
 
-The remaining adoption flows and one-command Docker setup are in development. The story ledger, AI panel review, images, audio, video, team collaboration and a hosted service are planned. Developers can [run the server directly](server/README.md).
+The remaining adoption flows and one-command Docker setup are in development. A story ledger you keep by hand is planned for this repository. AI panel review, the AI crew, images, audio, video and team collaboration are planned as paid add-ons on an official hosted service and will not be part of this repository; see [Open core](#open-core). Developers can [run the server directly](server/README.md).
 
 ## Why Inkstage
 
@@ -52,11 +52,13 @@ Inkstage is not a machine that writes for you. It is a set of tools that works t
 - **Like a ledger with a perfect memory.** Who learned what, and when. Which hints were planted, which promises are still owed, and which later scenes break if you change an earlier one.
 - **Like a partner who learns you.** From every choice you make and every edit you keep, it learns your taste and your voice.
 
+Of these, the ledger you keep yourself belongs to this open-source edition. The crew, automatic checking and learning are planned as add-ons on the official hosted service ([Open core](#open-core)).
+
 But it is only ever a pen. You pick the ideas, you set the taste, you decide where the story goes. The same pen writes very different works in different hands — the quality of the result still belongs to the creator.
 
 ## The Scene Workbench
 
-This is the design for the full workbench. The merged browser planner and the server-side writing features are listed above.
+This is the design for the full workbench. Planning, drafts, versions and model-assisted writing are in the open edition and are listed above. The actors and the review panel are not built; they are planned as hosted add-ons.
 
 Everything in Inkstage revolves around one unit: **the scene** — a time, a place, the characters present, and what each of them knows at that moment.
 
@@ -92,6 +94,8 @@ flowchart LR
 6. **Lock it in.** The scene becomes canon, and everyone's knowledge updates for the next one.
 
 ## What Makes It Different
+
+Everything in this section is planned, not built. The records behind it (who knows what, promises owed, what a change affects) will be kept by the author in the open edition. The automatic checks, the review by several models and the learning are planned as hosted add-ons.
 
 ### Knowledge states, not omniscient characters
 Every character carries their own picture of the world — including lies they believe, secrets they keep and things they have only guessed. Inkstage checks each scene for:
@@ -129,13 +133,13 @@ flowchart LR
     Story --> Trans["Translation"]
 ```
 
-The story layer is format-agnostic. Each output is a pluggable module that declares its inputs, the kind of model it calls and the format it produces — so adding a new medium means adding a module. Character cards hold **visual** and **voice** settings, so the same person looks and sounds the same across every image, panel and line of dialogue.
+The story layer is format-agnostic. Each output is a pluggable module that declares its inputs, the kind of model it calls and the format it produces — so adding a new medium means adding a module. Novel and screenplay are in the open edition. Storyboard, comics, images, audio, video and translation are planned as hosted add-ons, where character cards will hold **visual** and **voice** settings so that the same person looks and sounds the same across every image, panel and line of dialogue.
 
 ## Any Step In, Any Step Out
 
-Walk the whole path, or use just one step. Import a half-finished manuscript, run only the storyboard, and take the result to your own tools.
+Walk the whole path, or use just one step. Import a half-finished manuscript, adapt it into a screenplay, and take the result to your own tools.
 
-The table lists planned formats. The browser currently supports project bundle import and export, project Markdown export, manuscript import from Word, plain text or Markdown, novel export to Word, plain text, Markdown or EPUB, and screenplay export to Word or plain text.
+The table lists planned formats; those not yet built are plans, not promises. The storyboard row belongs to a planned hosted add-on, not to this repository. The browser currently supports project bundle import and export, project Markdown export, manuscript import from Word, plain text or Markdown, novel export to Word, plain text, Markdown or EPUB, and screenplay export to Word or plain text.
 
 | Stage | Import | Export |
 | --- | --- | --- |
@@ -143,32 +147,32 @@ The table lists planned formats. The browser currently supports project bundle i
 | Outline & scenes | Markdown, Word, Excel | Markdown, JSON, Excel |
 | Novel | Word, TXT, Markdown, EPUB | Word, TXT, Markdown, EPUB |
 | Screenplay | Fountain, Final Draft (.fdx), Word | Fountain, FDX, PDF |
-| Storyboard | Excel, CSV | Excel, CSV, PDF |
+| Storyboard *(hosted add-on, planned)* | Excel, CSV | Excel, CSV, PDF |
 | Whole project | Project bundle | Project bundle (portable between servers) |
 
 Every feature is also exposed through an API. **Your work always belongs to you.**
 
 ## Built for Every Genre
 
-Wuxia, xianxia, fantasy, sci-fi, mystery, detective, horror, the supernatural, historical drama, political intrigue, romance, urban, workplace, comedy and more — mix them freely. Each genre brings its own templates and reviewers (a detective consultant who checks that clues play fair, a historian who checks the period), and two dials — **logic rigor** and **setting/historical rigor** — let you decide how strict to be, per book or per scene.
+Wuxia, xianxia, fantasy, sci-fi, mystery, detective, horror, the supernatural, historical drama, political intrigue, romance, urban, workplace, comedy and more — mix them freely. Each genre brings its own templates, and two dials — **logic rigor** and **setting/historical rigor** — let you decide how strict to be, per book or per scene. Genre reviewers (a detective consultant who checks that clues play fair, a historian who checks the period) are part of the planned hosted add-ons.
 
 ## Open by Design
 
 - **Self-hosted first.** Runs on your own server; one-command Docker deployment is planned. No secrets in the repository.
-- **Bring your own keys.** Connect Anthropic, OpenAI, OpenAI-compatible providers, and image, voice and video models. Keys are stored encrypted.
+- **Bring your own keys.** Connect Anthropic, OpenAI and OpenAI-compatible providers for text. Keys are stored encrypted. Image, voice and video models are not supported; they are planned with the hosted add-ons that need them.
 - **Multi-user from day one.** Per-user data isolation, tiered admin roles, audit logs and usage metering are part of the core.
-- **Multilingual.** Interface, writing language and translation are independent. The interface ships in English and Simplified Chinese.
+- **Multilingual.** The interface language is independent of the language you write in. The interface ships in English and Simplified Chinese.
 
 ## Roadmap
 
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 1 · Foundation | Accounts, model keys, costs, projects, outline, cards, ideas, adoption and undo, portable Windows start. Docker and the remaining screen work follow. | Usable |
-| 2 · Scene Workbench | Planning, working drafts, versions and model-assisted writing are available in the browser. The review panel, knowledge states and canon come later. | In progress |
-| 3 · Structure & Growth | Owed promises, retcon analysis, foreshadowing ledger, twist re-reading, emotion curve, style & preference learning | Planned |
-| 4 · Scripts & Release | The screenplay workbench is available. Storyboards, translation, the admin console and public release are planned. | In progress |
-| 5 · Multimedia | Visual & voice settings, images, comics, audio, video, 3D (reserved) | Planned |
-| 6 · Hosted Edition | Official hosted service for creators who would rather not self-host | Planned |
+| 2 · Scene Workbench | Planning, working drafts, versions and model-assisted writing are available in the browser. Knowledge states and canon, kept by hand, come later. | In progress |
+| 3 · Story Ledger | Kept by the author: who knows what, owed promises, foreshadowing, and the list of what a change affects | Planned |
+| 4 · Scripts & Release | The screenplay workbench is available. The admin console and public release are planned. | In progress |
+| 5 · Hosted Edition | Official hosted service for creators who would rather not self-host | Planned |
+| 6 · Hosted add-ons (paid, not in this repository) | AI review first; then automatic checking, the AI crew, style & preference learning, translation, storyboard, images, comics, audio, video | Planned |
 
 ## Where It Comes From
 
@@ -180,7 +184,18 @@ Inkstage is at its very beginning, which makes it a good time to shape it. Open 
 
 If you want to read or work on the code: [`AGENTS.md`](AGENTS.md) holds the rules every change follows, [`docs/workflow.md`](docs/workflow.md) how work is designed, reviewed and merged, [`docs/design/`](docs/design/) the designs, and [`docs/tasks/`](docs/tasks/) the tasks done and planned. Full contribution guidelines will follow.
 
-The open-source edition of Inkstage will always be released under the AGPL. It is a complete product on its own: everything a writer needs to build a story with their own model keys on their own server is in this repository, and nothing in it will be locked behind a payment. The official hosted service, and work for business customers, will also use some closed modules kept outside this repository — prepaid model credits, team features, and production outputs such as storyboard, comic, audio and video. How they attach is described in [`docs/design/extension-points.md`](docs/design/extension-points.md). Before an outside contribution is merged, its author will be asked to sign a contributor license agreement: you keep the copyright to your work and grant the project the right to license it under other terms as well. The agreement text will be published with the contribution guidelines.
+Before an outside contribution is merged, its author will be asked to sign a contributor license agreement: you keep the copyright to your work and grant the project the right to license it under other terms as well. The agreement text will be published with the contribution guidelines.
+
+## Open core
+
+Inkstage is open core. This repository is released under the AGPL and always will be.
+
+- **It is a complete writing tool on its own**, with no add-on installed.
+- **Everything merged into this repository stays AGPL, and on the desktop package and on a self-hosted server it will never be locked behind a payment**: the outline and its help tools, ideas, cards, scenes, model-assisted writing and revising, the novel and screenplay outputs, manuscript import, export, your own model keys and usage records. A story ledger you keep by hand will be built here too.
+
+Some later features will not be in this repository: automatic checking of a story, review by several AI reviewers, the AI crew, style and preference learning, translation, storyboard, images, comics, audio and video, and team features. They are planned as paid add-ons offered only on the official hosted service. The desktop package and self-hosted servers stay free and do not include them. How the hosted service offers the features of this repository is not decided yet and is not promised here. What you make with an add-on stays yours to read and export.
+
+How add-ons attach to the core is described in [`docs/design/extension-points.md`](docs/design/extension-points.md).
 
 ## License
 

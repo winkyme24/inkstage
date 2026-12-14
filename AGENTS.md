@@ -8,7 +8,9 @@ Read this file before every task. It holds the rules that apply to all work in t
 
 Inkstage (墨台) is an open-source, self-hostable **universal creator platform**. Its core is a **story layer** (world, characters, scenes, each character's knowledge, canon). **Output modules** turn the story into novels, screenplays, storyboards, images, comics, audio, video and translations. A crew of AI agents (actors, writer, reviewers) works on scenes; the human author always has the final say. See `README.md` for the product overview.
 
-Users bring their own model API keys. A platform-funded key pool and a credit system belong to the future hosted version and are **not built yet** (see the backlog). Do not add them.
+Users bring their own model API keys.
+
+**This repository is the open core.** It is a complete writing tool on its own, and nothing merged here is made to depend on an extension. Some later features are built as closed extensions in a separate repository and offered only on the official hosted service: among them a platform-funded key pool, credits, membership, AI review and media outputs. They are **not built here**; do not add them, their stubs, or screens that advertise them. Which side a piece of work belongs to, and the only ways an extension may attach, are in `docs/design/extension-points.md`. The core never imports an extension, and no core route, screen or tool checks a feature state.
 
 ## Workflow
 
@@ -165,7 +167,7 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 
 ### 10. Output modules
 - Each output module declares its inputs, the capability it needs and the format it produces. Do not couple the story layer to any single output format.
-- For now modules are ordinary packages inside this repository. Do not build runtime loading of third-party code.
+- The core's output modules are ordinary packages inside this repository. Code from outside it is loaded only as an extension the server operator installed, in the way `docs/design/extension-points.md` section 2 describes. There is no upload, marketplace or runtime install.
 
 ### 11. Configuration has one source of truth
 - `policy.yaml`, `models.yaml`, `pricing.yaml` and `presets.yaml` are read at startup and are read-only at runtime. Do not add database overrides or admin endpoints for them without a task that says so. `presets.yaml` holds suggestions only (provider, base URL, suggested model ids): it never holds a price and never changes routing.

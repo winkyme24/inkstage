@@ -38,7 +38,7 @@ Out of scope, on purpose (section 3): facts, references, knowledge events, threa
 ## 2. Decisions
 
 ### D1. The first version has one role: the writer
-The planned crew is actors, a writer and reviewers. The first version uses the writer alone.
+The planned crew is actors, a writer and reviewers. The first version uses the writer alone. (Since 2026-12-14 the writer is the core's only role: actors, a director and reviewers are extensions and are not built in this repository; see `extension-points.md` section 1.1.)
 
 - **Actors are for knowledge isolation.** An actor is useful because it is given only what its character knows (`story-layer.md` section 5). That list comes from the knowledge ledger, which does not exist. Without it every actor would be handed the same cards and the same outline, so a staged scene would cost several times as much and take several times as long to act out the same information, and its beats would still need a writer to become prose.
 - **Reviewers are the postponed step.** Reviewing a passage is designed (`outline-and-assist.md` D6) and postponed by the owner. A version here is a passage, so that review attaches to a version unchanged when it is built. The independence rule of 2026-12-06 is not weakened: no call in this design reviews anything, and the writer's own remarks (section 6) are labelled as the writer's, not as a review.

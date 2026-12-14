@@ -91,7 +91,7 @@ The layout stores and bundle version 3 are on main. The novel renderers, manuscr
 - **Later formats and screenplay features** ([#80](https://github.com/winkyme24/inkstage/pull/80)). PDF, an EPUB cover, EPUB import, Fountain and Final Draft remain separate work. Revisit adaptation across scenes, episode outlines, and rich text only after the relevant trial.
 
 ### Extension points
-`docs/design/extension-points.md` is **approved** (2026-12-11). Step 1 (loader, routes, features endpoint, isolation registry) comes **later than the frontend shell** (decided 2026-12-13): it is built with the first thing that needs an extension, the hosted service or the first closed module. Nothing in this phase is an extension, so the loader would return empty lists and give the author nothing. The shell builds only the two frontend seams now: the navigation registry and the features hook, which answers "nothing registered" without a request. Step 2 (`Payer`) when work on the hosted service starts. Both steps get an architect final review.
+`docs/design/extension-points.md` was **revised on 2026-12-14** (see "Decisions made on 2026-12-14"). Step 1 is now due: it is cut into three tasks in section 14 of that document (E1 loader and surface, E2 extension data, E3 extension screens). E1 and E2 get an architect final review; E3 is reviewed by the coordinator. E2 and E3 each depend only on E1. The frontend shell already carries the two seams built for it: the navigation registry and the features hook. `Payer` (section 3) comes when work on the hosted service starts.
 
 ### Background runner for multi-call actions
 In-process asyncio tasks, status in the database, progress over SSE (`AGENTS.md` tech stack). The minimal form (polling, no SSE) is built (`docs/design/outline-and-assist.md` section 10, Task 011). Progress over SSE comes with the frontend.
@@ -99,13 +99,15 @@ In-process asyncio tasks, status in the database, progress over SSE (`AGENTS.md`
 ## Postponed by the owner on 2026-12-13
 
 ### Design steps 6–8 of `outline-and-assist.md`
-`guide` with the genre decision lists; router `avoid`, `review_logic`, `review_period`, reconcile, `verify_idea`; online verification. The design stays approved and unchanged. They are cut after the minimal workbench has been tried on real work, in an order set then.
+Still postponed, and since 2026-12-14 split between the core and the extensions (`extension-points.md` section 1.1):
+- **Core:** `guide` with the genre decision lists; the router's `avoid`; `web_search` on a request with the `search` usage unit and citations. The last two are cut when the first extension needs them.
+- **Extension, not built in this repository:** `review_logic`, `review_period`, reconcile, `verify_idea`, `verify_online`.
 
 ### Organisations and team work
 Not built now. No change is made to ownership or to the metering tables in preparation: every owned row keeps one user as its owner. When the owner reopens this, it starts with a design in this repository (`extension-points.md` section 6).
 
 ### Storyboard, image, audio, video
-Not started in this phase.
+Extensions since 2026-12-14; not built in this repository. The model-layer capabilities they need ("Other capabilities" below) are core.
 
 ## Later
 
@@ -120,14 +122,7 @@ Not started in this phase.
 For the "every feature has an API" promise. Add beside the cookie in `get_current_user`.
 
 ### Platform key pool and credits (hosted version)
-Built as a closed extension, outside this repository, attached through the `Payer` interface in `docs/design/extension-points.md` section 3. Its design lives with that code. The constraints below stay here because the core's side of the interface must honour them.
-- Credentials owned by the platform; routing weights and per-user assignments.
-- **The billing source of an action is fixed when the action starts.** No failover from a user's own key to the platform pool, or the reverse, in the middle of an action.
-- Credits are integers in an append-only ledger. Balance checks and reservations take a row lock on the user so concurrent actions cannot both spend the same balance.
-- Action lifecycle: rough estimate (upper bound from `max_tokens`; clearly labelled approximate) → reserve → run → settle. A failed action is charged for what it actually used. A stale reservation is released by the same reaper that marks actions `interrupted`. Define what happens when actual cost exceeds the reservation before writing code.
-- One conversion rate from USD to credits, not two multipliers.
-- Operator top-up limits need a per-day total as well as a per-transaction cap.
-- Runtime-editable prices need price history; today's `unit_price_per_million` on each usage line already keeps past records correct.
+An extension, outside this repository, attached through the `Payer` interface. Its design lives with that code. What the core's side of the interface must honour is in `docs/design/extension-points.md` section 3, and only there: the payer of an action is fixed when the action starts; the core computes the estimate; a payer never sees prompt or response text; the core's usage records are written for every payer; `close` is called once for every opened action, also after a failure or a restart.
 
 ### Provider extensions
 - The shipped presets remain editable data. Each preset documents its known gaps, and the model layer keeps recording unknown usage as null (`AGENTS.md` rule 7).
@@ -138,11 +133,19 @@ Built as a closed extension, outside this repository, attached through the `Paye
 ### Other capabilities
 Image, audio, video, 3D adapters and their units (`image`, `second`).
 
+## Decisions made on 2026-12-14
+
+By the owner: Inkstage is open core. The decisions and the two lists are in `docs/design/extension-points.md` sections 1 and 9, and only there. In short: everything merged stays in this repository under the AGPL, and is never locked on the desktop package or a self-hosted server; the manual story ledger will be built here; AI review, automatic checking, learning, translation, media outputs and what a hosted service needs are extensions in a private repository, offered only on the official hosted service.
+
+By the architect, in the same round: the placement of the work the owner did not name one by one (`extension-points.md` sections 1.1 and 9); how an extension's screens join the web app (section 12); the changes to the extension interface (sections 2, 4, 5, 10, 11 and 13). `story-layer.md` section 12 and the notes in `outline-and-assist.md` follow from them.
+
+The designs of extensions are not kept in this repository. Two sections further down, "Review independence" and "Cost defaults", were written for the crew and the review panel, which are now extensions: their content stays as a record of the 2026-12-06 decisions, and the working design moves with the features. The per-scene budget and the estimate before a run are built in the core and stay.
+
 ## Decisions made on 2026-12-13
 
 By the owner, after a review of the foundation and the overall architecture by three models. The review's conclusion: keep the foundation as built; put the safety of the author's work first; let real work on a real story decide what is built next.
 
-- **Team collaboration is not built now.** See "Organisations and team work" above.
+- **Team collaboration is not built now.** See "Organisations and team work" above. (2026-12-14: when built, it is offered through an extension.)
 - **Steps 6–8 of `outline-and-assist.md` are postponed.** A minimal writing workbench comes first and is tried on real work.
 - **An alternative plot line** is handled, for now, by exporting the project and importing it as a new project. No branching inside a project.
 - **This phase ends before text becomes pictures.** Storyboard, image, audio and video are not started. From this goal the coordinator has set the working scope of the phase: finished text, meaning a novel and a screenplay.
