@@ -359,7 +359,7 @@ it("asks before signing out and keeps the plan unsaved", async () => {
   fireEvent.change(notes, {
     target: { value: "Leave this for another evening." },
   });
-  await user.click(screen.getByRole("button", { name: "Close session" }));
+  await user.click(screen.getByRole("button", { name: "Lock Inkstage" }));
   const dialog = await screen.findByRole("dialog", {
     name: "Some drafts are still unsaved",
   });

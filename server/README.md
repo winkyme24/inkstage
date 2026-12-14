@@ -103,7 +103,7 @@ launcher reports how many other accounts are still in the database.
 | `POST /api/local/session/password` | Checks the start password and completes the local challenge. A network listener uses the password alone |
 | `GET /api/current-user` | Reports the current user, language and first-run state |
 | `PUT /api/local/password` | Sets, changes or removes the start password and ends other sessions |
-| `DELETE /api/local/session` | Ends the current session |
+| `DELETE /api/local/session` | Locks Inkstage when a start password is set and gives the browser a password challenge on loopback |
 
 The HttpOnly cookie uses SameSite=Strict and includes an installation identifier.
 Send its accompanying key as `X-Inkstage-Session-Key`. The server stores digests

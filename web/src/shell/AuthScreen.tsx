@@ -15,7 +15,11 @@ type PasswordOptions = {
 };
 
 type Props =
-  | { mode: "shortcut" | "unlock"; submit: (password: string) => Promise<void> }
+  | {
+      mode: "shortcut" | "unlock";
+      submit: (password: string) => Promise<void>;
+      showAdoptedPassword?: boolean;
+    }
   | {
       mode: "forced" | "password";
       submit: (current: string, next: string | null) => Promise<void>;
@@ -55,6 +59,8 @@ export function AuthScreen(props: Props) {
   const submitting = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ApiError>();
+  const [passwordMismatch, setPasswordMismatch] = useState(false);
+  const confirmation = useRef<HTMLInputElement>(null);
   const editing = props.mode === "password" || props.mode === "forced";
   const options = "options" in props ? props.options : undefined;
   const hasPassword = props.mode !== "password" || options?.passwordSet;
@@ -106,6 +112,16 @@ export function AuthScreen(props: Props) {
       (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
       "remove";
     const values = new FormData(event.currentTarget);
+    const newPassword = String(values.get("new_password") ?? "");
+    if (
+      editing &&
+      !remove &&
+      newPassword !== String(values.get("confirm_password") ?? "")
+    ) {
+      setPasswordMismatch(true);
+      confirmation.current?.focus();
+      return;
+    }
     submitting.current = true;
     setPending(true);
     setError(undefined);
@@ -113,10 +129,7 @@ export function AuthScreen(props: Props) {
       const password = String(values.get("password") ?? "");
       if (props.mode === "unlock") await props.submit(password);
       else if (props.mode === "password" || props.mode === "forced")
-        await props.submit(
-          password,
-          remove ? null : String(values.get("new_password") ?? ""),
-        );
+        await props.submit(password, remove ? null : newPassword);
     } catch (failure) {
       if (failure instanceof DOMException && failure.name === "AbortError")
         return;
@@ -133,6 +146,10 @@ export function AuthScreen(props: Props) {
       <section className={styles.panel}>
         <div className={styles.intro}>
           <h1>{heading}</h1>
+          {props.mode === "shortcut" && <p>{t("auth:shortcutHelp")}</p>}
+          {props.mode === "unlock" && props.showAdoptedPassword && (
+            <p>{t("auth:adoptedPasswordHint")}</p>
+          )}
           {editing && <p>{t("auth:startPasswordHint")}</p>}
           {props.mode === "forced" && <p>{t("auth:replaceStartPassword")}</p>}
           <img className={styles.art} src="/assets/lighthouse.svg" alt="" />
@@ -193,16 +210,43 @@ export function AuthScreen(props: Props) {
                   autoComplete="new-password"
                   required
                   aria-invalid={Boolean(fields.new_password)}
+                  onChange={() => setPasswordMismatch(false)}
                   aria-describedby={
-                    fields.new_password ? "new-password-error" : undefined
+                    fields.new_password
+                      ? "new-password-hint new-password-error"
+                      : "new-password-hint"
                   }
                 />
+                <p id="new-password-hint">{t("auth:newPasswordTooShort")}</p>
                 {fields.new_password && (
                   <p id="new-password-error" role="alert">
                     <WarningMark />
                     {fields.new_password}
                   </p>
                 )}
+                <label htmlFor="confirm_password">
+                  {t("auth:confirmPassword")}
+                </label>
+                <input
+                  ref={confirmation}
+                  id="confirm_password"
+                  name="confirm_password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  onChange={() => setPasswordMismatch(false)}
+                  aria-invalid={passwordMismatch}
+                  aria-describedby={
+                    passwordMismatch ? "confirm-password-error" : undefined
+                  }
+                />
+                {passwordMismatch && (
+                  <p id="confirm-password-error" role="alert">
+                    <WarningMark />
+                    {t("auth:passwordMismatch")}
+                  </p>
+                )}
+                <p>{t("auth:resetPasswordHint")}</p>
               </>
             )}
             {((error && Object.keys(fields).length === 0) ||

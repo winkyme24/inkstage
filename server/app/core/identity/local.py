@@ -43,6 +43,7 @@ class Handoff:
     digest: str
     expires: float
     password_step: bool
+    locked: bool
 
 
 class LocalOwner:
@@ -74,14 +75,22 @@ class LocalOwner:
             self.owner_id = owner.id
             self.cookie_name = _cookie_name(owner, self.settings)
 
-    def issue_handoff(self, *, password_step: bool = False) -> str:
+    def issue_handoff(
+        self, *, password_step: bool = False, locked: bool = False
+    ) -> str:
         now = monotonic()
         self.handoffs = [entry for entry in self.handoffs if entry.expires > now]
-        if len(self.handoffs) >= _MAX_HANDOFFS:
-            self.handoffs.pop(0)
+        pool = [entry for entry in self.handoffs if entry.locked == locked]
+        if len(pool) >= _MAX_HANDOFFS:
+            self.handoffs.remove(pool[0])
+        lifetime = (
+            timedelta(days=self.settings.session_ttl_days).total_seconds()
+            if locked
+            else _HANDOFF_TTL
+        )
         token = token_urlsafe(32)
         self.handoffs.append(
-            Handoff(token_digest(token), now + _HANDOFF_TTL, password_step)
+            Handoff(token_digest(token), now + lifetime, password_step, locked)
         )
         return token
 
@@ -141,6 +150,7 @@ class LocalOwner:
             return None
         request.state.login_session_id = login.id
         request.state.password_change_required = user.must_change_password
+        request.state.start_password_set = bool(user.password_hash)
         request.state.first_run = not user.local_onboarded
         return user
 
@@ -206,6 +216,7 @@ async def prepare_owner(
                     # The single-admin index arbitrates concurrent PostgreSQL starts.
                     owner = (await session.scalars(original_admin)).one()
         if owner.local_installation_id is None:
+            owner.local_show_adopted_password = bool(owner.password_hash)
             owner.local_installation_id = token_urlsafe(32)
     return owner
 
@@ -233,6 +244,11 @@ class SessionOutput(BaseModel):
     session_key: str | None = None
     challenge: str | None = None
     password_change_required: bool = False
+    show_adopted_password: bool = False
+
+
+class LockOutput(BaseModel):
+    challenge: str | None = None
 
 
 class LocalSettings(BaseModel):
@@ -309,7 +325,10 @@ async def exchange(
     identity.handoffs.remove(handoff)
     if owner.password_hash:
         response.headers["Cache-Control"] = "no-store"
-        return SessionOutput(challenge=identity.issue_handoff(password_step=True))
+        return SessionOutput(
+            challenge=identity.issue_handoff(password_step=True),
+            show_adopted_password=owner.local_show_adopted_password,
+        )
     return _start_session(identity, session, owner, response)
 
 
@@ -341,6 +360,7 @@ async def unlock(
     )
     if handoff is not None:
         identity.handoffs.remove(handoff)
+    owner.local_show_adopted_password = False
     return _start_session(identity, session, owner, response)
 
 
@@ -391,15 +411,19 @@ async def complete_setup(
     owner.local_onboarded = True
 
 
-@router.delete("/session", status_code=204)
+@router.delete("/session")
 async def close_session(
     request: Request, response: Response, user: CurrentUser, session: WriteSession
-) -> None:
+) -> LockOutput:
     identity: LocalOwner = request.app.state.identity
     assert identity.cookie_name is not None
+    owner = await _locked_owner(identity, session)
+    if not owner.password_hash:
+        raise AppError("auth.local_password_required", 422)
+    session_id = await _active_session(request, session)
     await session.execute(
         delete(LoginSession).where(
-            LoginSession.id == request.state.login_session_id,
+            LoginSession.id == session_id,
             LoginSession.user_id == user.id,
         )
     )
@@ -408,6 +432,14 @@ async def close_session(
         httponly=True,
         secure=identity.settings.cookie_secure,
         samesite="strict",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return LockOutput(
+        challenge=(
+            None
+            if identity.settings.local_network
+            else identity.issue_handoff(password_step=True, locked=True)
+        )
     )
 
 
@@ -457,6 +489,7 @@ async def save_password(
 ) -> None:
     owner.password_hash = password_hash
     owner.must_change_password = False
+    owner.local_show_adopted_password = False
     sessions = delete(LoginSession).where(LoginSession.user_id == owner.id)
     if keep_session_id is not None:
         sessions = sessions.where(LoginSession.id != keep_session_id)

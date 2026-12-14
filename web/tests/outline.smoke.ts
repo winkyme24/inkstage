@@ -1,4 +1,4 @@
-import { openSmokeSession } from "./support/smoke-session";
+import { openSmokeSession, trackSmokeSession } from "./support/smoke-session";
 import { expect, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -504,18 +504,33 @@ for (const [locale, strings] of Object.entries(languages)) {
     }
     if (locale === "en") {
       await page.keyboard.press("Escape");
+      const password = "invented-outline-password";
+      await expect(
+        await page.request.put("/api/local/password", {
+          data: { new_password: password },
+        }),
+      ).toBeOK();
+      await page.reload();
       await page
-        .getByRole("button", { name: "Close session", exact: true })
+        .getByRole("button", { name: "Lock Inkstage", exact: true })
         .click();
       await page
-        .getByRole("button", { name: "Keep drafts and close session" })
+        .getByRole("button", { name: "Keep drafts and lock Inkstage" })
         .click();
       await expect(
-        page.getByRole("heading", { name: "Open Inkstage from its shortcut" }),
+        page.getByRole("heading", { name: "Open Inkstage", exact: true }),
       ).toBeVisible();
-      await expect(await openSmokeSession(page)).toBeOK();
-      await page.goto(`/p/${project.id}?node=${node.id}`);
+      await page.getByLabel("Start password").fill(password);
+      await page
+        .getByRole("button", { name: "Open Inkstage", exact: true })
+        .click();
       await expect(body).toHaveValue(strings.change);
+      await expect(await trackSmokeSession(page)).toBeOK();
+      await expect(
+        await page.request.put("/api/local/password", {
+          data: { current_password: password, new_password: null },
+        }),
+      ).toBeOK();
       await body.press("Control+s");
       await expect(conflict).toBeVisible();
     }

@@ -16,6 +16,7 @@ class CurrentUserOutput(BaseModel):
     locale: Locale
     password_change_required: bool = False
     first_run: bool = False
+    start_password_set: bool = False
 
 
 @router.get("/api/current-user")
@@ -28,4 +29,5 @@ async def current_user(
         request.state, "password_change_required", False
     )
     result.first_run = getattr(request.state, "first_run", False)
+    result.start_password_set = getattr(request.state, "start_password_set", False)
     return result

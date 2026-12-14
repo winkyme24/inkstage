@@ -504,7 +504,7 @@ it("sign-out lists project settings still waiting for the author's save", async 
   await renderWithProviders({ path });
   const theme = await screen.findByRole("textbox", { name: "Theme" });
   fireEvent.change(theme, { target: { value: "A garden in winter" } });
-  await userEvent.click(screen.getByRole("button", { name: "Close session" }));
+  await userEvent.click(screen.getByRole("button", { name: "Lock Inkstage" }));
   const dialog = within(
     await screen.findByRole("dialog", {
       name: "Some drafts are still unsaved",
@@ -512,7 +512,7 @@ it("sign-out lists project settings still waiting for the author's save", async 
   );
   expect(dialog.getByText(project.name)).toBeVisible();
   await userEvent.click(
-    dialog.getByRole("button", { name: "Keep drafts and close session" }),
+    dialog.getByRole("button", { name: "Keep drafts and lock Inkstage" }),
   );
   await screen.findByRole("heading", {
     name: "Open Inkstage from its shortcut",

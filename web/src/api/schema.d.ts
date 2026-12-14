@@ -1850,6 +1850,11 @@ export interface components {
              * @default false
              */
             password_change_required: boolean;
+            /**
+             * Start Password Set
+             * @default false
+             */
+            start_password_set: boolean;
         };
         /** DeletedEntityOutput */
         DeletedEntityOutput: {
@@ -2906,6 +2911,11 @@ export interface components {
         /** LocaleChange */
         LocaleChange: {
             locale: components["schemas"]["Locale"];
+        };
+        /** LockOutput */
+        LockOutput: {
+            /** Challenge */
+            challenge?: string | null;
         };
         /** Locked */
         Locked: {
@@ -4472,6 +4482,11 @@ export interface components {
             password_change_required: boolean;
             /** Session Key */
             session_key?: string | null;
+            /**
+             * Show Adopted Password
+             * @default false
+             */
+            show_adopted_password: boolean;
         };
         ShortNote: string;
         ShortText: string;
@@ -5136,11 +5151,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["LockOutput"];
+                };
             };
         };
     };

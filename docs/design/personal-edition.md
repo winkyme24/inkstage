@@ -100,12 +100,13 @@ Every request, token or not:
 ### 2.4 A start password, and reaching it from elsewhere
 
 - The owner may set a **start password**. It is stored as an argon2 hash. When set, exchanging the token is not enough: the page asks for the password before the session is created. The existing login throttle applies.
+- **Lock Inkstage** appears when a start password is set. The authenticated lock request requires the session cookie, key and normal request protections. It ends that session and, on loopback, gives that window a one-use password challenge. The challenge is held in memory and expires within the regular session lifetime. A password change invalidates it. Unlocking uses the same password verification and throttle as opening from the shortcut.
 - **Listening on anything but loopback requires a start password.** The server refuses to start otherwise, with a message that says how to set one. On a non-loopback address there is no launcher token; sign-in is the password alone, over the address the operator configured, and the existing warnings about HTTPS and secure cookies apply.
 - The password is reset from the launcher's shortcut, as today.
 
 ### 2.5 A database that already has an account
 
-Only development databases exist. For them: the existing `admin` becomes the owner; its password becomes the start password and can be removed in settings; a forced password change still pending is honoured. If the database holds other accounts, the personal edition opens the owner's data only, leaves the others' rows untouched, and says at start how many accounts it is not showing. No data is deleted or reassigned.
+Only development databases exist. For them: the existing `admin` becomes the owner; its password becomes the start password and can be removed in settings; a forced password change still pending is honoured. On the first unlock from the shortcut, Inkstage explains that the old sign-in password is now the start password. If the database holds other accounts, the personal edition opens the owner's data only, leaves the others' rows untouched, and says at start how many accounts it is not showing. No data is deleted or reassigned.
 
 ### 2.6 What changes in the first run
 

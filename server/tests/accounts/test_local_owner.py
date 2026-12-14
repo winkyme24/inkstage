@@ -116,6 +116,59 @@ async def test_origin_replay_expiry_and_instance_binding(
     ).status_code == 401
 
 
+async def test_lock_retires_the_session_and_allows_password_unlock(
+    client: AsyncClient, app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 100
+    monkeypatch.setattr(local, "monotonic", lambda: now)
+    old_key = await exchange(client, app)
+    assert (await client.delete("/api/local/session")).status_code == 422
+    assert (await client.get("/api/current-user")).status_code == 200
+    assert (
+        await client.put("/api/local/password", json={"new_password": SAMPLE_PASSWORD})
+    ).status_code == 200
+    old_cookie = client.cookies.get(app.state.identity.cookie_name)
+    assert old_cookie
+    assert (
+        await client.delete("/api/local/session", headers={KEY: ""})
+    ).status_code == 401
+    assert (
+        await client.delete("/api/local/session", headers={"Origin": "null"})
+    ).status_code == 403
+    locked = await client.delete("/api/local/session")
+    assert locked.status_code == 200
+    assert locked.headers["cache-control"] == "no-store"
+    challenge = locked.json()["challenge"]
+    assert (
+        await client.get(
+            "/api/current-user",
+            headers={
+                KEY: old_key,
+                "Cookie": f"{app.state.identity.cookie_name}={old_cookie}",
+            },
+        )
+    ).status_code == 401
+    now += 121
+    assert (
+        await client.post(
+            "/api/local/session/password", json={"password": SAMPLE_PASSWORD}
+        )
+    ).status_code == 401
+    unlock = {"challenge": challenge, "password": SAMPLE_PASSWORD}
+    assert (
+        await client.post(
+            "/api/local/session/password", json=unlock, headers={"Origin": "null"}
+        )
+    ).status_code == 403
+    opened = await client.post("/api/local/session/password", json=unlock)
+    assert opened.status_code == 200
+    assert (
+        await client.post("/api/local/session/password", json=unlock)
+    ).status_code == 401
+    client.headers[KEY] = opened.json()["session_key"]
+    assert (await client.get("/api/current-user")).status_code == 200
+
+
 @pytest.mark.parametrize("many, pending", [(False, False), (True, False), (True, True)])
 async def test_existing_administrator_becomes_owner(
     many: bool,
@@ -139,6 +192,7 @@ async def test_existing_administrator_becomes_owner(
             start = await browser.post("/api/local/session", json={"token": token})
             assert start.status_code == 200
             assert "set-cookie" not in start.headers
+            assert start.json()["show_adopted_password"] is True
             unlock = {
                 "challenge": start.json()["challenge"],
                 "password": SAMPLE_PASSWORD,
@@ -153,6 +207,10 @@ async def test_existing_administrator_becomes_owner(
             profile = (await browser.get("/api/current-user")).json()
             assert UUID(profile["id"]) == owner.id
             assert profile["password_change_required"] == pending
+            later = await browser.post(
+                "/api/local/session", json={"token": identity.issue_handoff()}
+            )
+            assert later.json()["show_adopted_password"] is False
             response = await browser.get("/api/projects")
             assert response.status_code == (403 if pending else 200)
             if pending:

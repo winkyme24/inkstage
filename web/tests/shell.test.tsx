@@ -157,6 +157,34 @@ async function reopen(user = account) {
 }
 
 describe("shell session and route guards", () => {
+  it.each([true, false])(
+    "shows the previous-password notice only for an adopted owner (%s)",
+    async (adopted) => {
+      server.use(
+        http.post(url("/api/local/session"), () =>
+          HttpResponse.json({
+            challenge: "invented-challenge",
+            show_adopted_password: adopted,
+          }),
+        ),
+      );
+      await renderWithProviders({
+        setupToken: { current: "invented-handoff" },
+      });
+      await screen.findByRole("heading", {
+        name: "Open Inkstage",
+        exact: true,
+      });
+      expect(
+        Boolean(
+          screen.queryByText(
+            "Your old sign-in password is now your start password.",
+          ),
+        ),
+      ).toBe(adopted);
+    },
+  );
+
   it(
     "loads metadata first, then redirects a startup 401 and restores the full path after sign-in",
     { timeout: 15_000 },
@@ -278,7 +306,7 @@ describe("shell session and route guards", () => {
       await screen.findByRole("heading", { name: "Page not found" });
       if (reason === "sign-out") {
         await userEvent.click(
-          screen.getByRole("button", { name: "Close session" }),
+          screen.getByRole("button", { name: "Lock Inkstage" }),
         );
       } else {
         server.use(
@@ -312,7 +340,7 @@ describe("shell session and route guards", () => {
     );
     await show("/projects?view=previous");
     await userEvent.click(
-      await screen.findByRole("button", { name: "Close session" }),
+      await screen.findByRole("button", { name: "Lock Inkstage" }),
     );
     await reopen();
     await screen.findByRole("heading", { name: "Projects" });
@@ -367,7 +395,7 @@ describe("shell session and route guards", () => {
       ),
     );
     await show();
-    const button = await screen.findByRole("button", { name: "Close session" });
+    const button = await screen.findByRole("button", { name: "Lock Inkstage" });
     await userEvent.click(button);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Sign-out failed",
@@ -407,7 +435,7 @@ describe("shell session and route guards", () => {
     try {
       await started;
       await userEvent.click(
-        screen.getByRole("button", { name: "Close session" }),
+        screen.getByRole("button", { name: "Lock Inkstage" }),
       );
       await reopen(otherAccount);
       await screen.findByRole("heading", { name: "Projects" });
@@ -457,7 +485,10 @@ describe("shell session and route guards", () => {
       fireEvent.change(screen.getByLabelText("Current password"), {
         target: { value: "invented-initial-value" },
       });
-      fireEvent.change(screen.getByLabelText("New password"), {
+      fireEvent.change(screen.getByLabelText("New password", { exact: true }), {
+        target: { value: "invented-changed-value" },
+      });
+      fireEvent.change(screen.getByLabelText("Confirm new password"), {
         target: { value: "invented-changed-value" },
       });
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -498,7 +529,7 @@ describe("shell session and route guards", () => {
     );
     const { language } = await show();
     await userEvent.click(
-      await screen.findByRole("button", { name: "结束会话" }),
+      await screen.findByRole("button", { name: "锁上墨台" }),
     );
     expect(
       await screen.findByRole("heading", {
@@ -672,7 +703,7 @@ it("drops an in-flight feature retry when the account signs out", async () => {
     await waitFor(() => expect(requestSignal).toBeDefined());
     expect(requestSignal?.aborted).toBe(false);
     await userEvent.click(
-      screen.getByRole("button", { name: "Close session" }),
+      screen.getByRole("button", { name: "Lock Inkstage" }),
     );
     await screen.findByRole("heading", {
       name: "Open Inkstage from its shortcut",

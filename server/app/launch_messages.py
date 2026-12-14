@@ -79,7 +79,8 @@ MESSAGES = {
         ),
         "local_owner_missing": "Inkstage could not find the owner of this database.",
         "hidden_accounts": (
-            "Inkstage opened the owner's work. Other accounts kept: {count}."
+            "This database also contains {count} other accounts. "
+            "Inkstage has kept them and does not show their work."
         ),
         "port": "Another program is using port {old}. Use {new} from now on? [y/N] ",
         "port_declined": "Close the program using the port, then start Inkstage again.",
@@ -258,7 +259,9 @@ MESSAGES = {
         "network_public_url": "在监听本机以外的连接前，请先设置 INKSTAGE_PUBLIC_URL。",
         "network_password": "请先在本机的设置中设好启动密码，再允许其他电脑访问。",
         "local_owner_missing": "找不到这份数据库的主人。",
-        "hidden_accounts": "墨台已打开主人的作品。其余 {count} 个账号仍保留。",
+        "hidden_accounts": (
+            "这份数据里还有 {count} 个其他账号，墨台没有显示它们的作品，也没有删除。"
+        ),
         "port": "端口 {old} 已被占用，若同意以后改用 {new}，请输入 y 并按回车。 ",
         "port_declined": "请关闭占用端口的程序，再启动墨台。",
         "bind": "请检查 launch.toml 或 INKSTAGE_HOST 和 INKSTAGE_PORT 后重试。",

@@ -613,7 +613,7 @@ it.each(["discard", "leave"])(
     }
     current = { ...current, text: "A newer sentence from a second window." };
     await userEvent.click(
-      await screen.findByRole("button", { name: "Close session" }),
+      await screen.findByRole("button", { name: "Lock Inkstage" }),
     );
     const store = await getDraftStore();
     const scope = {
@@ -629,7 +629,7 @@ it.each(["discard", "leave"])(
         }),
       );
       await userEvent.click(
-        dialog.getByRole("button", { name: "Keep drafts and close session" }),
+        dialog.getByRole("button", { name: "Keep drafts and lock Inkstage" }),
       );
       expect(store.list(account.id, scope)).toHaveLength(1);
     } else {

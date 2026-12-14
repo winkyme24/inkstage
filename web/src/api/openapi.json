@@ -1587,6 +1587,11 @@
             "default": false,
             "title": "Password Change Required",
             "type": "boolean"
+          },
+          "start_password_set": {
+            "default": false,
+            "title": "Start Password Set",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4962,6 +4967,23 @@
           "locale"
         ],
         "title": "LocaleChange",
+        "type": "object"
+      },
+      "LockOutput": {
+        "properties": {
+          "challenge": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Challenge"
+          }
+        },
+        "title": "LockOutput",
         "type": "object"
       },
       "Locked": {
@@ -9722,6 +9744,11 @@
               }
             ],
             "title": "Session Key"
+          },
+          "show_adopted_password": {
+            "default": false,
+            "title": "Show Adopted Password",
+            "type": "boolean"
           }
         },
         "title": "SessionOutput",
@@ -11550,7 +11577,14 @@
       "delete": {
         "operationId": "close_session_api_local_session_delete",
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockOutput"
+                }
+              }
+            },
             "description": "Successful Response"
           }
         },

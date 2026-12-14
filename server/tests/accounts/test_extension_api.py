@@ -83,6 +83,7 @@ async def test_alternate_identity_serves_core_routes(
                 "locale": "zh-CN",
                 "password_change_required": False,
                 "first_run": False,
+                "start_password_set": False,
             }
             before = identity.lookups
             assert (

@@ -1,7 +1,7 @@
 import { expect, type Locator } from "@playwright/test";
 import { validationKeys } from "../src/api/errors";
 import { test as base } from "./support/smoke";
-import { openSmokeSession } from "./support/smoke-session";
+import { openSmokeSession, trackSmokeSession } from "./support/smoke-session";
 
 const test = base.extend<{ browserContract: void }>({
   browserContract: [
@@ -33,7 +33,9 @@ const test = base.extend<{ browserContract: void }>({
   ],
 });
 
-test("opens from the shortcut and closes its session", async ({ page }) => {
+test("opens from the shortcut and locks when a start password is set", async ({
+  page,
+}) => {
   const discoveryRequests: string[] = [];
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
@@ -76,11 +78,40 @@ test("opens from the shortcut and closes its session", async ({ page }) => {
   expect(field).toEqual({ field: "body.new_password", type: "too_short" });
   expect(validationKeys).toContain(`errors:validation.${field.type}`);
 
-  await page.getByRole("button", { name: "Close session" }).click();
+  const lock = page.getByRole("button", { name: "Lock Inkstage" });
+  await expect(lock).toHaveCount(0);
+  await page.goto("/password");
+  const password = "invented-smoke-password";
+  const next = page.getByLabel("New password", { exact: true });
+  const confirm = page.getByLabel("Confirm new password");
+  await expect(next).toHaveAccessibleDescription(/10 characters/u);
+  await next.fill(password);
+  await confirm.fill("invented-typo");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(confirm).toBeFocused();
+  await expect(page.getByRole("alert")).toContainText(
+    "The passwords don’t match.",
+  );
+  await confirm.fill(password);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await lock.click();
   await expect(
-    page.getByRole("heading", { name: "Open Inkstage from its shortcut" }),
+    page.getByRole("heading", { name: "Open Inkstage", exact: true }),
   ).toBeVisible();
   expect((await page.request.get("/api/current-user")).status()).toBe(401);
+  await page.getByLabel("Start password").fill(password);
+  await page
+    .getByRole("button", { name: "Open Inkstage", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Project list" }),
+  ).toBeVisible();
+  await expect(await trackSmokeSession(page)).toBeOK();
+  await expect(
+    await page.request.put("/api/local/password", {
+      data: { current_password: password, new_password: null },
+    }),
+  ).toBeOK();
   expect(discoveryRequests).toEqual([]);
 });
 
@@ -151,7 +182,7 @@ test("recovers from a missing asset without replacing an open form", async ({
     data: { locale: "en" },
   });
   await page.goto("/password");
-  const password = page.getByLabel("New password");
+  const password = page.getByLabel("New password", { exact: true });
   await password.fill("pending input");
 
   const missingAsset = "/assets/removed-in-upgrade.js";

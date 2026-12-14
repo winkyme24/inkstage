@@ -14,6 +14,15 @@ def upgrade() -> None:
     op.add_column(
         "users",
         sa.Column(
+            "local_show_adopted_password",
+            sa.Boolean(),
+            nullable=False,
+            server_default=sa.false(),
+        ),
+    )
+    op.add_column(
+        "users",
+        sa.Column(
             "local_onboarded", sa.Boolean(), nullable=False, server_default=sa.true()
         ),
     )
@@ -33,4 +42,5 @@ def downgrade() -> None:
     op.drop_column("sessions", "key_hash")
     op.drop_column("users", "local_network_enabled")
     op.drop_column("users", "local_onboarded")
+    op.drop_column("users", "local_show_adopted_password")
     op.drop_column("users", "local_installation_id")

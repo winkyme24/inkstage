@@ -218,7 +218,10 @@ test("uses the project and settings screens against the SQLite-backed server", a
   await picture(page, "zh-1366-password");
   async function changePassword(current: string | null, next: string | null) {
     if (current) await page.getByLabel("当前密码").fill(current);
-    if (next) await page.getByLabel("新密码", { exact: true }).fill(next);
+    if (next) {
+      await page.getByLabel("新密码", { exact: true }).fill(next);
+      await page.getByLabel("再次输入新密码").fill(next);
+    }
     const submit = page.getByRole("button", {
       name: next ? "保存" : "移除启动密码",
       exact: true,

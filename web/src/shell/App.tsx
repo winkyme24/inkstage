@@ -308,6 +308,7 @@ function Shell({
     ready && !originMismatch && !startupError ? user : null,
   );
   const [challenge, setChallenge] = useState<string>();
+  const [showAdoptedPassword, setShowAdoptedPassword] = useState(false);
   const [storageUnavailable, setStorageUnavailable] = useState(false);
   const exchange = useRef<{
     token: string;
@@ -359,7 +360,10 @@ function Shell({
           }
           const handoff = await exchange.current.result;
           if (signal.aborted) return;
-          if (handoff?.challenge) setChallenge(handoff.challenge);
+          if (handoff?.challenge) {
+            setChallenge(handoff.challenge);
+            setShowAdoptedPassword(Boolean(handoff.show_adopted_password));
+          }
           if (handoff?.session_key) {
             if (saveSessionKey(handoff.session_key))
               account = (await probe.GET("/api/current-user", { signal })).data;
@@ -431,6 +435,7 @@ function Shell({
         else setStorageUnavailable(true);
       }
       setChallenge(undefined);
+      setShowAdoptedPassword(false);
     } catch (failure) {
       if (
         !(failure instanceof ApiError) ||
@@ -438,6 +443,7 @@ function Shell({
       )
         throw failure;
       setChallenge(undefined);
+      setShowAdoptedPassword(false);
     }
   }
 
@@ -445,28 +451,37 @@ function Shell({
     current_password: string,
     new_password: string | null,
   ) {
-    await api.PUT("/api/local/password", {
+    const { data } = await api.PUT("/api/local/password", {
       body: { current_password, new_password },
     });
     const current = identity.current;
     if (!current) return;
+    if (data) cache.setQueryData(["local-settings"], data);
     const destination =
       address.current?.userId === current.id
         ? address.current.path
         : sessionHome(current.id);
     address.current = undefined;
-    const unrestricted = { ...current, password_change_required: false };
+    const unrestricted = {
+      ...current,
+      password_change_required: false,
+      start_password_set: data?.password_set ?? new_password !== null,
+    };
     identity.current = unrestricted;
     setUser(unrestricted);
     void navigate(destination, { replace: true });
   }
 
   async function completeSignOut() {
-    await api.DELETE("/api/local/session");
-    saveSessionKey(null);
+    const current = identity.current;
+    const { data } = await api.DELETE("/api/local/session");
     address.current = undefined;
+    if (data && current) rememberAddress(current.id);
+    saveSessionKey(null);
+    setChallenge(data?.challenge ?? undefined);
+    setShowAdoptedPassword(false);
     changeSession(null);
-    void language.changeLanguage(initialLocale);
+    if (!data) void language.changeLanguage(initialLocale);
     void navigate("/", { replace: true });
   }
 
@@ -549,7 +564,7 @@ function Shell({
               key="forced"
               mode="forced"
               submit={changePassword}
-              signOut={<SignOut perform={signOut} />}
+              signOut={user.start_password_set && <SignOut perform={signOut} />}
             />
           </Main>
         </>
@@ -581,6 +596,7 @@ function Shell({
                   : "shortcut"
               }
               submit={unlock}
+              showAdoptedPassword={showAdoptedPassword}
             />
           </Main>
         </>
@@ -615,7 +631,7 @@ function Shell({
           projectLabel={title}
           projectMissing={projectMissing}
           showStatus={pathname !== "/password"}
-          signOut={<SignOut perform={signOut} />}
+          signOut={user?.start_password_set && <SignOut perform={signOut} />}
           accountHint={setup?.AccountHint}
           savedRevision={
             notices.find((notice) => notice.savedOn === noticeScreen(location))

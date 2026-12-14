@@ -32,6 +32,13 @@ export async function openSmokeSession(
   );
   await page.goto(url);
   await ready;
+  return trackSmokeSession(page, origin);
+}
+
+export async function trackSmokeSession(
+  page: Page,
+  origin = process.env.INKSTAGE_SMOKE_ORIGIN!,
+) {
   const key = await page.evaluate(
     (name) => localStorage.getItem(name),
     storageKey,

@@ -53,6 +53,9 @@ class User(RecordMixin, Base):
     must_change_password: Mapped[bool] = mapped_column(default=False)
     created_by_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     local_installation_id: Mapped[str | None] = mapped_column(String(43))
+    local_show_adopted_password: Mapped[bool] = mapped_column(
+        default=False, server_default=text("false")
+    )
     local_onboarded: Mapped[bool] = mapped_column(
         default=True, server_default=text("true")
     )

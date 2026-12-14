@@ -98,7 +98,7 @@ test("discards the signed-out account's answer and hides a feature the next acco
   );
   await renderWithProviders({ path: home });
   expect(await screen.findByRole("link", { name: label })).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Close session" }));
+  await userEvent.click(screen.getByRole("button", { name: "Lock Inkstage" }));
   await screen.findByRole("heading", { name: "Open Inkstage from its shortcut" });
   expect(screen.queryByRole("link", { name: label })).toBeNull();
   server.use(

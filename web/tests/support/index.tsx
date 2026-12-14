@@ -21,6 +21,7 @@ export const account = {
   locale: "en",
   password_change_required: false,
   first_run: false,
+  start_password_set: true,
 } satisfies components["schemas"]["CurrentUserOutput"] & {
   email: string;
   role: string;

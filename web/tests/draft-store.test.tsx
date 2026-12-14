@@ -245,14 +245,14 @@ it("vetoes reload on storage failure and asks before signing out without droppin
   ).toBe(false);
   await renderWithProviders();
   await userEvent.click(
-    await screen.findByRole("button", { name: "Close session" }),
+    await screen.findByRole("button", { name: "Lock Inkstage" }),
   );
   const dialog = await screen.findByRole("dialog", {
     name: "Some drafts are still unsaved",
   });
   expect(dialog).toHaveTextContent("Unfinished sample");
   await userEvent.click(
-    screen.getByRole("button", { name: "Keep drafts and close session" }),
+    screen.getByRole("button", { name: "Keep drafts and lock Inkstage" }),
   );
   expect(
     await screen.findByRole("heading", {
