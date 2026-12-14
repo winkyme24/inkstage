@@ -137,9 +137,9 @@ The story layer is format-agnostic. Each output is a pluggable module that decla
 
 ## Any Step In, Any Step Out
 
-Walk the whole path, or use just one step. Import a half-finished manuscript, run only the storyboard, and take the result to your own tools.
+Walk the whole path, or use just one step. Import a half-finished manuscript, adapt it into a screenplay, and take the result to your own tools.
 
-The table lists planned formats. The browser currently supports project bundle import and export, project Markdown export, manuscript import from Word, plain text or Markdown, novel export to Word, plain text, Markdown or EPUB, and screenplay export to Word or plain text.
+The table lists planned formats; those not yet built are plans, not promises. The storyboard row belongs to a planned hosted add-on, not to this repository. The browser currently supports project bundle import and export, project Markdown export, manuscript import from Word, plain text or Markdown, novel export to Word, plain text, Markdown or EPUB, and screenplay export to Word or plain text.
 
 | Stage | Import | Export |
 | --- | --- | --- |
@@ -147,7 +147,7 @@ The table lists planned formats. The browser currently supports project bundle i
 | Outline & scenes | Markdown, Word, Excel | Markdown, JSON, Excel |
 | Novel | Word, TXT, Markdown, EPUB | Word, TXT, Markdown, EPUB |
 | Screenplay | Fountain, Final Draft (.fdx), Word | Fountain, FDX, PDF |
-| Storyboard | Excel, CSV | Excel, CSV, PDF |
+| Storyboard *(hosted add-on, planned)* | Excel, CSV | Excel, CSV, PDF |
 | Whole project | Project bundle | Project bundle (portable between servers) |
 
 Every feature is also exposed through an API. **Your work always belongs to you.**
@@ -159,7 +159,7 @@ Wuxia, xianxia, fantasy, sci-fi, mystery, detective, horror, the supernatural, h
 ## Open by Design
 
 - **Self-hosted first.** Runs on your own server; one-command Docker deployment is planned. No secrets in the repository.
-- **Bring your own keys.** Connect Anthropic, OpenAI, OpenAI-compatible providers, and image, voice and video models. Keys are stored encrypted.
+- **Bring your own keys.** Connect Anthropic, OpenAI and OpenAI-compatible providers for text. Keys are stored encrypted. Image, voice and video models are not supported; they are planned with the hosted add-ons that need them.
 - **Multi-user from day one.** Per-user data isolation, tiered admin roles, audit logs and usage metering are part of the core.
 - **Multilingual.** The interface language is independent of the language you write in. The interface ships in English and Simplified Chinese.
 
@@ -191,9 +191,9 @@ Before an outside contribution is merged, its author will be asked to sign a con
 Inkstage is open core. This repository is released under the AGPL and always will be.
 
 - **It is a complete writing tool on its own**, with no add-on installed.
-- **Nothing merged into this repository will ever be locked behind a payment**, on any edition: the outline and its help tools, ideas, cards, scenes, model-assisted writing and revising, the novel and screenplay outputs, manuscript import, export, your own model keys and usage records. A story ledger you keep by hand will be built here too.
+- **Everything merged into this repository stays AGPL, and on the desktop package and on a self-hosted server it will never be locked behind a payment**: the outline and its help tools, ideas, cards, scenes, model-assisted writing and revising, the novel and screenplay outputs, manuscript import, export, your own model keys and usage records. A story ledger you keep by hand will be built here too.
 
-Some later features will not be in this repository: automatic checking of a story, review by several AI reviewers, the AI crew, style and preference learning, translation, storyboard, images, comics, audio and video, and team features. They are planned as paid add-ons offered only on the official hosted service. The desktop package and self-hosted servers stay free and do not include them. What you make with an add-on stays yours to read and export.
+Some later features will not be in this repository: automatic checking of a story, review by several AI reviewers, the AI crew, style and preference learning, translation, storyboard, images, comics, audio and video, and team features. They are planned as paid add-ons offered only on the official hosted service. The desktop package and self-hosted servers stay free and do not include them. How the hosted service offers the features of this repository is not decided yet and is not promised here. What you make with an add-on stays yours to read and export.
 
 How add-ons attach to the core is described in [`docs/design/extension-points.md`](docs/design/extension-points.md).
 

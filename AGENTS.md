@@ -10,7 +10,7 @@ Inkstage (墨台) is an open-source, self-hostable **universal creator platform*
 
 Users bring their own model API keys.
 
-**This repository is the open core.** It is a complete writing tool on its own, and nothing merged here is ever locked or made to depend on an extension. Some later features are built as closed extensions in a separate repository and offered only on the official hosted service: among them a platform-funded key pool, credits, membership, AI review and media outputs. They are **not built here**; do not add them, their stubs, or screens that advertise them. Which side a piece of work belongs to, and the only ways an extension may attach, are in `docs/design/extension-points.md`. The core never imports an extension, and no core route, screen or tool checks a feature state.
+**This repository is the open core.** It is a complete writing tool on its own, and nothing merged here is made to depend on an extension. Some later features are built as closed extensions in a separate repository and offered only on the official hosted service: among them a platform-funded key pool, credits, membership, AI review and media outputs. They are **not built here**; do not add them, their stubs, or screens that advertise them. Which side a piece of work belongs to, and the only ways an extension may attach, are in `docs/design/extension-points.md`. The core never imports an extension, and no core route, screen or tool checks a feature state.
 
 ## Workflow
 

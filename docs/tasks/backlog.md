@@ -91,7 +91,7 @@ The layout stores and bundle version 3 are on main. The novel renderers, manuscr
 - **Later formats and screenplay features** ([#80](https://github.com/winkyme24/inkstage/pull/80)). PDF, an EPUB cover, EPUB import, Fountain and Final Draft remain separate work. Revisit adaptation across scenes, episode outlines, and rich text only after the relevant trial.
 
 ### Extension points
-`docs/design/extension-points.md` was **revised on 2026-12-14** (see "Decisions made on 2026-12-14"). Step 1 is now due: it is cut into three tasks in section 14 of that document (E1 loader and surface, E2 extension data, E3 extension screens), each with an architect final review. The frontend shell already carries the two seams built for it: the navigation registry and the features hook. `Payer` (section 3) comes when work on the hosted service starts.
+`docs/design/extension-points.md` was **revised on 2026-12-14** (see "Decisions made on 2026-12-14"). Step 1 is now due: it is cut into three tasks in section 14 of that document (E1 loader and surface, E2 extension data, E3 extension screens). E1 and E2 get an architect final review; E3 is reviewed by the coordinator. E2 and E3 each depend only on E1. The frontend shell already carries the two seams built for it: the navigation registry and the features hook. `Payer` (section 3) comes when work on the hosted service starts.
 
 ### Background runner for multi-call actions
 In-process asyncio tasks, status in the database, progress over SSE (`AGENTS.md` tech stack). The minimal form (polling, no SSE) is built (`docs/design/outline-and-assist.md` section 10, Task 011). Progress over SSE comes with the frontend.
@@ -135,7 +135,7 @@ Image, audio, video, 3D adapters and their units (`image`, `second`).
 
 ## Decisions made on 2026-12-14
 
-By the owner: Inkstage is open core. The decisions and the two lists are in `docs/design/extension-points.md` sections 1 and 9, and only there. In short: everything merged stays in this repository, free and never locked; the manual story ledger will be built here; AI review, automatic checking, learning, translation, media outputs and what a hosted service needs are extensions in a private repository, offered only on the official hosted service.
+By the owner: Inkstage is open core. The decisions and the two lists are in `docs/design/extension-points.md` sections 1 and 9, and only there. In short: everything merged stays in this repository under the AGPL, and is never locked on the desktop package or a self-hosted server; the manual story ledger will be built here; AI review, automatic checking, learning, translation, media outputs and what a hosted service needs are extensions in a private repository, offered only on the official hosted service.
 
 By the architect, in the same round: the placement of the work the owner did not name one by one (`extension-points.md` sections 1.1 and 9); how an extension's screens join the web app (section 12); the changes to the extension interface (sections 2, 4, 5, 10, 11 and 13). `story-layer.md` section 12 and the notes in `outline-and-assist.md` follow from them.
 

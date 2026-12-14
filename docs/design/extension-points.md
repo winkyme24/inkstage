@@ -1,6 +1,6 @@
 # Extension points — design
 
-> 中文摘要：墨台分成两部分。**这个仓库（AGPL）是公开核心**：一个不依赖任何扩展就完整可用的写作工具，已经合并进来的功能永远免费、永远不上锁。另有一批不公开的模块放在私有仓库里，作为"扩展"装到核心上，只在官方托管的网页版提供；桌面版和自己部署的开源版不含这些模块。
+> 中文摘要：墨台分成两部分。**这个仓库（AGPL）是公开核心**：一个不依赖任何扩展就完整可用的写作工具，已经合并进来的功能永远以 AGPL 开放，在桌面版和自己部署的版本上永远不上锁。另有一批不公开的模块放在私有仓库里，作为"扩展"装到核心上，只在官方托管的网页版提供；桌面版和自己部署的开源版不含这些模块。
 >
 > 2026-12-14 所有者重新划了线。**留在核心的**：已经在这里的全部功能（大纲和求助工具、点子、卡片、场次、AI 写作和修改、成书、剧本、稿件导入、导出、自备密钥、用量记录），以及以后要做的**手动故事账本**（作者自己记伏笔、谁知道什么）。**放到扩展的**：AI 自动查漏洞、多位 AI 审稿、AI 剧组演戏、学习文风与偏好、作品翻译、分镜、图像、漫画、有声、视频，以及托管服务才需要的东西（平台点数、会员与付款、团队、运营后台）。划线的原则：作者亲手做的事，和现有工具同类的单次求助，属于核心；AI 成组地、自动地替作者去查、去审、去演、去学、去译、去做成画面和声音，属于扩展。
 >
@@ -30,9 +30,9 @@ Section 1.1 gives the side and the reason for each piece of postponed work.
 **Two promises the core keeps, and the README states:**
 
 1. **With no extension installed the core is a complete, usable writing tool.** Nothing in it is a stub that only an extension fills in, and no core screen advertises an extension.
-2. **Nothing merged into this repository is ever locked.** No core route, screen or tool checks a feature state (section 5), on any edition, the hosted one included.
+2. **Everything merged into this repository stays AGPL, and on the desktop package and on a self-hosted server it is never locked behind a payment.** The technical rule that keeps this true: no core route, screen or tool checks a feature state (section 5).
 
-What the core does not promise: that everything useful for writing a story will be built here. The lists of planned work above are plans; promise 2 attaches to a feature when it is merged. A piece of work can move from the extension list to the core later. Nothing moves the other way once merged.
+What the core does not promise: that everything useful for writing a story will be built here; and anything about how the official hosted service offers the features of this repository, which is that service's own decision and is not made in this document. The lists of planned work above are plans; promise 2 attaches to a feature when it is merged. A piece of work can move from the extension list to the core later. Nothing moves the other way once merged.
 
 **Licence.** The core stays AGPL-3.0. The owner is, today, the only copyright holder of the core, which is what lets the hosted service run the core together with modules that are not open. That reading, the hosted service's terms, and the contributor agreement must be confirmed by a lawyer before the hosted service opens and before the first outside contribution is merged (`docs/tasks/backlog.md`, "Contributor agreement"). Nothing in this document is legal advice.
 
@@ -171,7 +171,7 @@ Owner's decision, 2026-12-13: organisations are not built now, and nothing in ow
 5. Routes are mounted only under `/api/x/{name}/`. An extension does not replace, wrap or intercept a core route, and adds no middleware.
 6. A payer follows section 3.
 7. **Reading and exporting what a user has made is never limited.** No feature state, and nothing else an extension decides, stops a user from reading or exporting results they already have.
-8. **A counted use is reserved before the work starts, confirmed only when the work succeeds, and released when it fails, is cancelled or is interrupted.** The check and the reservation happen in one transaction under a lock on that user, so concurrent requests cannot reserve the same use twice. `startup` releases reservations whose action is no longer running.
+8. **A counted use is reserved before the work starts, confirmed only when the user got a result they can read, and released otherwise**, whether the work failed, was cancelled or was interrupted. The check and the reservation happen in one transaction under a lock on that user, so concurrent requests cannot reserve the same use twice. `startup` settles, by the same test, reservations whose work is no longer running.
 9. An extension starts no background task of its own and calls no provider of its own (section 10).
 
 ## 8. Build order
@@ -188,7 +188,7 @@ The ledger and `guide` are core work and follow their own designs, not this orde
 
 **By the owner, 2026-12-14** (this revision):
 
-- Everything merged stays in the core, free, AGPL and never locked. No code moves and history is not rewritten.
+- Everything merged stays in the core, under the AGPL, and is never locked on the desktop package or a self-hosted server. No code moves and history is not rewritten.
 - The manual story ledger will be built in the core.
 - Automatic checking, review by several AI reviewers, learning style and preferences, translation, every media output, credits, membership and payment, teams and the hosted operator's console are extensions.
 - Extensions are offered only on the official hosted service. The desktop package and the self-hosted open edition stay free and do not contain them.
@@ -254,13 +254,13 @@ Considered and not taken: loading an extension's script at run time from the ser
 
 - **One number.** The core holds `EXTENSION_API`, an integer raised whenever the `Extension` protocol or a rule the loader checks changes incompatibly. An extension states the number it was built for; a mismatch stops the server at start.
 - **One pin.** Everything else an extension uses is internal to the core (section 10). So an extension's repository pins **one core commit**, builds and tests against exactly that commit, and the hosted service deploys the pair. Moving the pin is a change like any other in that repository, with the suites below run on it.
-- **Database.** On upgrade the core's migrations run first, then each extension's.
+- **Database.** On upgrade the core's migrations run first, then each extension's. When an extension moves its pin, its CI upgrades a database that already holds extension rows from the old core commit to the new one and checks that the rows and their foreign keys are intact.
 - **The core's suites with an extension installed.** The isolation registry and the route allow-list are built from the core's entries plus entries contributed through the entry-point group `inkstage.extension_tests`. With none installed that group is empty and the core's CI is unchanged. With an extension installed, the generic tests cover its tables and routes with no copy of them in the extension: every owned model is registered, every route is exercised or allow-listed, cross-owner reads answer 404, owned foreign keys are composite, append-only triggers match the model metadata, and the SQL guards hold.
 - A sample extension under `server/tests/` exercises the loader, the checks of section 2 and the contribution path. It is loaded by the tests through the loader's own entry; it is not installed and not shipped.
 
 ## 14. Step 1 as tasks
 
-Three tasks, in this order. The coordinator writes the task files. All three get an architect final review: the first is the first PR of a new layer, the second changes migrations and the isolation suite, the third changes the shell.
+Three tasks. E2 and E3 each depend only on E1 and can run side by side. The coordinator writes the task files. E1 and E2 get an architect final review: the first is the first PR of a new layer, the second changes migrations and the isolation suite. E3 is reviewed by the coordinator alone.
 
 ### E1 — Loader and surface (backend)
 
@@ -276,11 +276,15 @@ Out of scope: tables, migrations, the frontend, `Payer`, output modules.
 
 Scope: the table-name check; the core's Alembic environment ignoring `x_…` tables; running an extension's migrations with its own version table from the CLI and from the launcher, after the core's; `inkstage.extension_tests` contributions to the isolation registry and the route allow-list; `interrupt_project` called from project deletion; `stores_project_data` in `GET /api/extensions`. The sample extension gains one owned project-child table with a route and a tiny run.
 
-Tests: `alembic check` for the core passes with the sample loaded; the sample's migration creates its table on SQLite and PostgreSQL under its own version table and a second start changes nothing; the generic isolation, completeness, composite-key and guard tests pass with the sample's table and routes and **fail** when its registry entry is removed; an unprefixed table stops the start; deleting a project interrupts the sample's run, and its rows read as missing until the project is restored; exporting a project with sample rows gives a version 3 bundle without them, and that bundle imports.
+**Rebuilding a core table under an extension's rows.** An extension's tables point at core tables with composite foreign keys, and on SQLite a core migration that changes a table in batch mode recreates it. The guarantee is the core's: such a migration never loses, cascades away or orphans an extension's rows. Two rules make it hold. A foreign key from an extension table to a core table declares no `ON DELETE` or `ON UPDATE` action, which a metadata test checks for every loaded extension. And every core migration that rebuilds a table on SQLite does so with foreign-key checks deferred and a whole-database `foreign_key_check` before it commits, as migration `0023` already does; E2 moves that helper to the shared migration module so that later migrations use the one mechanism.
+
+Tests: `alembic check` for the core passes with the sample loaded; the sample's migration creates its table on SQLite and PostgreSQL under its own version table and a second start changes nothing; the generic isolation, completeness, composite-key and guard tests pass with the sample's table and routes and **fail** when its registry entry is removed; an unprefixed table stops the start; deleting a project interrupts the sample's run, and its rows read as missing until the project is restored; exporting a project with sample rows gives a version 3 bundle without them, and that bundle imports; with sample rows pointing at a project, a batch rebuild of `projects` on SQLite leaves every sample row in place, still pointing at its parent, with `foreign_key_check` clean and the foreign key still refusing a wrong owner afterwards (the same test runs on PostgreSQL, where no table is recreated); a sample foreign key with a delete action fails the metadata test.
 
 Acceptance: both databases green; the launcher's upgrade and backup paths behave as before with no extension.
 
 Out of scope: any service for writing core tables from an extension; bundle changes.
+
+Who keeps the guarantee afterwards: the core's CI, through the sample extension's test above, for every later migration that uses the shared helper; and the extension's own CI, which upgrades a database holding its rows across each move of its core pin (section 13).
 
 ### E3 — Extension screens (frontend)
 

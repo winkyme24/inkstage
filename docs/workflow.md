@@ -60,7 +60,7 @@ Applied to the work that is planned today:
 | Task 020: outline writes check the revision the client saw; export says when a bundle exceeds the import limits (merged in PR #50) | — | no |
 | Frontend | [Frontend design](design/frontend.md) | **yes** for the shell: sign-in, API client, error and locale handling; no for screens |
 | One-command start: the Windows package first, then Docker and deployment | — | **yes** — keys, exposure, rate limits |
-| Extension points, step 1: loader and surface, extension data, extension screens (`extension-points.md` section 14, tasks E1–E3) | `extension-points.md` (revised 2026-12-14) | **yes** — all three |
+| Extension points, step 1: loader and surface, extension data, extension screens (`extension-points.md` section 14, tasks E1–E3) | `extension-points.md` (revised 2026-12-14) | **yes** for E1 and E2; no for E3 |
 | Minimal writing workbench: `scenes`, `scene_versions`, the link from scenes to outline nodes (`story-layer.md` section 11) | scene-workbench design first | **yes** — each task that adds a table |
 | Text outputs: novel, then screenplay | design first (output modules, grouping into chapters and episodes) | first module yes, later ones no |
 | Story-layer ledger kept by hand: `facts`, `scene_refs`, `knowledge_events`, `threads` (`story-layer.md` section 12) | a design for manual entry first | **yes** — each task that adds a table |
