@@ -120,11 +120,13 @@ The core asks one thing of the outside: **who is the current user of this reques
 ```python
 class Identity(Protocol):
     async def current_user(self, request: Request) -> User | None: ...
+    async def check_request(self, request: Request, user: User | None) -> None: ...
     def routers(self) -> list[APIRouter]: ...      # its own sign-in routes
 ```
 
-- The core ships one implementation, **`LocalOwner`** (section 2).
-- An extension may supply another. At most one extension does; when one does, `LocalOwner`'s routes are not mounted. This is a new member of the extension interface and raises `EXTENSION_API` (`extension-points.md` section 13).
+- P1 wraps the existing email sign-in as the default implementation. P2 introduces **`LocalOwner`** (section 2).
+- At most one extension may supply an identity. Its routes take the place of the default identity's routes. This joins the extension interface at `EXTENSION_API` 2 (`extension-points.md` section 13).
+- The application resolves the user once per routed request, using the route's existing read session, and uses their locale for errors. The core applies its origin policy and invokes the selected identity's request checks, including checks on routes from ordinary extensions. The email implementation owns the forced-password-change check and its route exemptions. The pre-routing host check is part of P2.
 - Core code never asks what kind of identity is in use, and never reads a role.
 
 ### 3.2 What stays, what goes, what is only no longer shown

@@ -20,7 +20,6 @@ from app.api.assist import router as assist_router
 from app.api.assist import tools_router
 from app.api.assist_adoptions import router as assist_adoptions_router
 from app.api.assist_content import publish_assist_content
-from app.api.auth import router as auth_router
 from app.api.bundles import router as bundles_router
 from app.api.credentials import router as credentials_router
 from app.api.entities import router as entities_router
@@ -35,7 +34,6 @@ from app.api.outputs import router as outputs_router
 from app.api.playground import router as playground_router
 from app.api.projects import router as projects_router
 from app.api.scenes import router as scenes_router
-from app.api.setup import router as setup_router
 from app.api.usage import router as usage_router
 from app.api.writing import router as writing_router
 from app.core.auth import enforce_request
@@ -43,6 +41,7 @@ from app.core.config import Settings
 from app.core.crypto import master_keyring
 from app.core.errors import install_error_handlers
 from app.core.i18n import load_messages
+from app.core.identity.email import EmailIdentity
 from app.core.permissions import load_policy
 from app.core.security import LoginThrottle, Passwords
 from app.core.web import ApiNosniff, WebMount, WebStaticFiles
@@ -176,7 +175,7 @@ def create_app(
             )
             application.state.ai = ai
             core = Core(read, write, ai, runner, configured)
-            async with load_extensions(application, core, loaded):
+            async with load_extensions(application, core, loaded, default_identity):
                 yield
 
     application = FastAPI(
@@ -191,6 +190,8 @@ def create_app(
     application.state.settings = configured
     application.state.messages = load_messages()
     application.state.extensions = ()
+    identity = EmailIdentity()
+    application.state.identity = identity
     application.state.manuscript_key = token_bytes(32)
     application.state.manuscript_uploads = Semaphore(4)
     application.state.manuscript_slots = Semaphore(2)
@@ -198,8 +199,10 @@ def create_app(
     application.add_middleware(ApiNosniff)
     application.include_router(router)
     application.include_router(meta_router)
-    application.include_router(setup_router)
-    application.include_router(auth_router)
+    first_identity_route = len(application.routes)
+    for identity_router in identity.routers():
+        application.include_router(identity_router)
+    default_identity = slice(first_identity_route, len(application.routes))
     application.include_router(assist_router)
     application.include_router(tools_router)
     application.include_router(assist_adoptions_router)

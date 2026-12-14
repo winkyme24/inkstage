@@ -8,7 +8,7 @@ from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import Connection, MetaData, Table, inspect
+from sqlalchemy import Connection, MetaData, Table, create_engine, inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.orm import instrumentation
@@ -284,6 +284,32 @@ async def test_bundle_and_removing_extension(
             lambda conn: inspect(conn).has_table(VERSION_TABLE)
         )
         assert (await connection.execute(table.select())).one().id == UUID(run)
+
+
+def test_batch_foreign_keys_rejects_a_broken_child() -> None:
+    engine = create_engine("sqlite://")
+    try:
+        with engine.connect() as connection:
+            connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+            connection.exec_driver_sql("CREATE TABLE parent (id INTEGER PRIMARY KEY)")
+            connection.exec_driver_sql(
+                "CREATE TABLE child (parent_id INTEGER REFERENCES parent(id))"
+            )
+            connection.exec_driver_sql("INSERT INTO parent VALUES (1)")
+            connection.exec_driver_sql("INSERT INTO child VALUES (1)")
+            connection.commit()
+            with (
+                pytest.raises(
+                    RuntimeError, match="Invalid foreign key after rebuilding"
+                ),
+                connection.begin(),
+                Operations.context(MigrationContext.configure(connection)),
+                batch_foreign_keys(),
+            ):
+                connection.exec_driver_sql("DELETE FROM parent WHERE id = 1")
+            assert connection.exec_driver_sql("SELECT id FROM parent").scalar() == 1
+    finally:
+        engine.dispose()
 
 
 async def test_core_batch_rebuild_preserves_extension_rows(

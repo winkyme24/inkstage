@@ -10,11 +10,11 @@ from uuid import UUID
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.api.auth import Email, Password, ProfileInput
 from app.core import audit
 from app.core.config import Settings
 from app.core.crypto import MasterKeyError, generate_master_key, master_keyring
 from app.core.errors import AppError
+from app.core.identity.routes import Email, Password, ProfileInput
 from app.core.permissions import Role, load_policy
 from app.core.security import Passwords
 from app.db.migrations.runner import (

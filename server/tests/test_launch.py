@@ -19,12 +19,16 @@ from typing import Any
 
 import httpx
 import pytest
+from alembic.runtime.migration import MigrationContext
+from sqlalchemy.engine import Connection
 
 from app import launch, launch_backup, launch_server
 from app.api import meta
 from app.core.config import Settings
 from app.core.crypto import generate_master_key, master_keyring
+from app.db.migrations import runner as migrations
 from app.db.migrations.runner import command, migration_plan
+from app.db.session import make_engine
 from app.launch_config import LaunchConfig, configure
 from app.launch_files import open_guard, open_private, try_lock, write_private
 from app.launch_messages import MESSAGES, EntryNames, LaunchError
@@ -93,6 +97,33 @@ def test_source_and_package_layout(
     package = configure()
     assert package.directory == home / "Inkstage" / "config"
     assert package.settings.data_dir == home / "Inkstage" / "data"
+
+
+@pytest.mark.parametrize(
+    ("error", "key"),
+    [(ConnectionRefusedError, "startup"), (ValueError, "migration_configuration")],
+)
+def test_launcher_distinguishes_postgres_connection_and_migration_errors(
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error: type[Exception],
+    key: str,
+) -> None:
+    monkeypatch.setenv("INKSTAGE_DATABASE_URL", "postgresql+asyncpg://localhost/sample")
+    # Simulate a failure reading the version table without opening a network connection.
+    monkeypatch.setattr(
+        migrations, "make_engine", lambda _: make_engine("sqlite+aiosqlite://")
+    )
+
+    def fail(self: MigrationContext) -> tuple[str, ...]:
+        assert isinstance(self.connection, Connection)
+        raise error("invented connection details")
+
+    monkeypatch.setattr(MigrationContext, "get_current_heads", fail)
+    with pytest.raises(LaunchError) as failure:
+        launch_backup.prepare_database(configure().settings, None)
+    assert failure.value.key == key
+    assert "invented connection details" not in str(failure.value.values)
 
 
 def test_master_key_cases(

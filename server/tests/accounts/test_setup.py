@@ -9,8 +9,8 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.core.auth import COOKIE_NAME
 from app.core.config import Settings
+from app.core.identity.routes import COOKIE_NAME
 from app.core.permissions import Role
 from app.db.models.accounts import LoginSession, Status, User
 from app.db.models.audit import AuditLog

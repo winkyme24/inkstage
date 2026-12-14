@@ -8,7 +8,12 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.extensions import Core, FeatureState, Trial, loader
-from tests.extension_sample import SampleExtension
+from tests.extension_sample import (
+    SampleExtension,
+    SampleIdentity,
+    SampleIdentityExtension,
+)
+from tests.test_extension_loader import install
 
 from .conftest import AccountFactory
 from .test_auth import login
@@ -34,6 +39,67 @@ async def test_surface_without_extensions(
     assert (await client.get("/api/extensions")).json() == []
     assert (await client.get("/api/features")).json() == {}
     assert (await client.post(SAMPLE_PATH)).status_code == 404
+
+
+async def test_alternate_identity_serves_core_routes(
+    app: FastAPI, account_factory: AccountFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = await account_factory(locale="zh-CN")
+    other = await account_factory()
+    identity = SampleIdentity(user)
+    install(monkeypatch, SampleIdentityExtension(identity))
+    assert "/api/auth/login" in app.openapi()["paths"]
+
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            assert (await client.get("/api/projects")).status_code == 401
+            signed_in = {"x-test-session": "sample", "Accept-Language": "en"}
+            before = identity.lookups
+            assert (
+                await client.get("/api/projects", headers=signed_in)
+            ).status_code == 200
+            assert identity.lookups == before + 1
+            created = await client.post(
+                "/api/projects",
+                headers=signed_in,
+                json={"name": "Sample project", "writing_language": "en"},
+            )
+            assert created.status_code == 201
+            path = f"/api/projects/{created.json()['id']}"
+            assert (await client.get(path, headers=signed_in)).status_code == 200
+            identity.user = other
+            assert (await client.get(path, headers=signed_in)).status_code == 404
+            identity.user = user
+
+            response = await client.post(
+                SAMPLE_PATH, headers=signed_in, params={"outcome": "message"}
+            )
+            assert response.json()["error"]["message"] == "示例消息。"
+            response = await client.post(
+                SAMPLE_PATH, headers={**signed_in, "Origin": "http://other.test"}
+            )
+            assert response.json()["error"]["code"] == "auth.origin_not_allowed"
+            response = await client.post(
+                SAMPLE_PATH, headers={"x-test-session": "blocked"}
+            )
+            assert response.json()["error"]["code"] == "auth.password_change_required"
+
+            for method, path in (
+                ("POST", "/api/setup"),
+                ("PATCH", "/api/me"),
+                ("POST", "/api/auth/login"),
+                ("GET", "/api/auth/me"),
+                ("POST", "/api/auth/logout"),
+                ("POST", "/api/auth/password"),
+            ):
+                assert path not in app.openapi()["paths"]
+                assert (await client.request(method, path)).status_code == 404
+            assert (await client.post("/api/auth/sample-session")).status_code == 200
+
+    assert "/api/auth/login" in app.openapi()["paths"]
+    assert "/api/auth/sample-session" not in app.openapi()["paths"]
 
 
 @pytest.mark.usefixtures("installed_sample")

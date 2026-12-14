@@ -16,10 +16,14 @@ from app.ai.metering import Metering
 from app.cli import main as cli
 from app.core.config import Settings
 from app.db.base import Base
-from app.extensions import Core, Extension, loader
+from app.extensions import EXTENSION_API, Core, Extension, loader
 from app.services.manuscript_import.worker import ReaderProcesses
 from app.services.runner import Runner
-from tests.extension_sample import SampleExtension
+from tests.extension_sample import (
+    SampleExtension,
+    SampleIdentity,
+    SampleIdentityExtension,
+)
 
 
 class TestEntryPoint:
@@ -49,7 +53,9 @@ def test_migration_cli_uses_loader_validation(
     ("attribute", "value", "error"),
     [
         ("name", "../sample", "name must match"),
-        ("api", 2, "incompatible API version"),
+        ("api", EXTENSION_API - 1, "incompatible API version"),
+        ("identity", None, "identity must be callable"),
+        ("identity", object, "identity.current_user must be callable"),
         ("migrations", lambda: Path("migrations"), "Alembic directory"),
         ("stores_project_data", None, "must be a boolean"),
         ("interrupt_project", None, "interrupt_project must be callable"),
@@ -94,6 +100,45 @@ async def test_duplicate_name_restores_routes_and_messages(
     assert app.routes == original_routes
     assert app.state.messages is original_messages
     assert app.state.extensions == ()
+
+
+@pytest.mark.parametrize("names", [("a", "a_b"), ("a_b", "a")])
+def test_rejects_overlapping_table_prefixes(
+    monkeypatch: pytest.MonkeyPatch, names: tuple[str, str]
+) -> None:
+    first, second = SampleExtension(), SampleExtension()
+    first.name, second.name = names
+    install(monkeypatch, first, second)
+    with pytest.raises(loader.ExtensionLoadError, match="table prefixes overlap"):
+        loader.discover_extensions()
+
+
+async def test_rejects_two_identity_providers(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = SampleIdentityExtension(SampleIdentity())
+    second = SampleIdentityExtension(SampleIdentity())
+    second.name = "second"
+    install(monkeypatch, first, second)
+    with pytest.raises(loader.ExtensionLoadError, match="one extension may supply"):
+        async with app.router.lifespan_context(app):
+            pytest.fail("Startup must fail")
+
+
+def test_identity_cannot_mount_outside_its_routes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    identity = SampleIdentity()
+    router = APIRouter()
+
+    @router.get("/api/projects")
+    async def endpoint() -> None:
+        pass
+
+    monkeypatch.setattr(identity, "routers", lambda: [router])
+    install(monkeypatch, SampleIdentityExtension(identity))
+    with pytest.raises(loader.ExtensionLoadError, match="API prefix"):
+        loader.discover_extensions()
 
 
 @pytest.mark.parametrize(

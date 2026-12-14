@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import COOKIE_NAME, CurrentUser
+from app.core.auth import CurrentUser
 from app.core.config import Locale, Settings
 from app.core.errors import AppError
 from app.core.permissions import Role
@@ -20,6 +20,7 @@ from app.db.session import SessionDependency, WriteSession, write_session
 from app.services.accounts import normalize_email, revoke_sessions
 
 router = APIRouter()
+COOKIE_NAME = "inkstage_session"
 Email = Annotated[
     UserText, Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
 ]
