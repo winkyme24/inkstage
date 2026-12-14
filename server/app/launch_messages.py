@@ -70,6 +70,9 @@ MESSAGES = {
             "Inkstage is listening beyond this computer. "
             "Put TLS and login rate limiting in front of it."
         ),
+        "network_public_url": (
+            "Set INKSTAGE_PUBLIC_URL before listening beyond this computer."
+        ),
         "port": "Another program is using port {old}. Use {new} from now on? [y/N] ",
         "port_declined": "Close the program using the port, then start Inkstage again.",
         "bind": "Check INKSTAGE_HOST, INKSTAGE_PORT or launch.toml, then restart.",
@@ -246,6 +249,7 @@ MESSAGES = {
         "origins": "允许来源与公开网址不一致，请检查 INKSTAGE_ALLOWED_ORIGINS。",
         "cookies": "登录设置与公开网址不一致，请检查 INKSTAGE_COOKIE_SECURE。",
         "network": "墨台正在监听本机以外的连接。请在前置代理配置 TLS 和登录限流。",
+        "network_public_url": "在监听本机以外的连接前，请先设置 INKSTAGE_PUBLIC_URL。",
         "port": "端口 {old} 已被占用，若同意以后改用 {new}，请输入 y 并按回车。 ",
         "port_declined": "请关闭占用端口的程序，再启动墨台。",
         "bind": "请检查 launch.toml 或 INKSTAGE_HOST 和 INKSTAGE_PORT 后重试。",

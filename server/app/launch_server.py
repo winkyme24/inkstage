@@ -152,10 +152,12 @@ def _reopen(
     return True
 
 
-def _bind(host: str, port: int) -> socket.socket:
+def _bind(host: str, port: int, *, loopback_only: bool = False) -> socket.socket:
     family, kind, proto, _, address = socket.getaddrinfo(
         host, port, type=socket.SOCK_STREAM
     )[0]
+    if loopback_only and not ipaddress.ip_address(address[0]).is_loopback:
+        raise LaunchError("network_public_url")
     sock = socket.socket(family, kind, proto)
     try:
         if sys.platform == "win32":
@@ -171,8 +173,9 @@ def _bind(host: str, port: int) -> socket.socket:
 
 
 def _listener(config: LaunchConfig) -> socket.socket | None:
+    loopback_only = not config.public_url_override
     try:
-        return _bind(config.host, config.port)
+        return _bind(config.host, config.port, loopback_only=loopback_only)
     except OSError as exc:
         # An exclusive Windows listener may report WSAEACCES for a busy port.
         if exc.errno not in {errno.EADDRINUSE, 10048, 10013} and getattr(
@@ -191,7 +194,7 @@ def _listener(config: LaunchConfig) -> socket.socket | None:
         )
     for port in range(config.port + 1, min(config.port + 101, 65536)):
         try:
-            candidate = _bind(config.host, port)
+            candidate = _bind(config.host, port, loopback_only=loopback_only)
         except OSError:
             continue
         try:

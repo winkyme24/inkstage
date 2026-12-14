@@ -9,7 +9,6 @@ import { axe } from "vitest-axe";
 import type { components } from "../../src/api/schema";
 import { initializeI18n } from "../../src/locales/i18n";
 import { App } from "../../src/shell/App";
-import type { User } from "../../src/shell/session-types";
 import type { SetupToken } from "../../src/shell/setup-token";
 
 declare const jsdom: { window: Pick<Window, "localStorage"> };
@@ -21,7 +20,7 @@ export const account = {
   role: "user",
   locale: "en",
   must_change_password: false,
-} satisfies User;
+} satisfies components["schemas"]["UserOutput"];
 
 export const meta = {
   version: "0.1.0",
@@ -78,7 +77,7 @@ export const server = setupServer(
     HttpResponse.json<components["schemas"]["RunListEntry"][]>([]),
   ),
   http.get(url("/api/meta"), () => HttpResponse.json(meta)),
-  http.get(url("/api/auth/me"), () =>
+  http.get(url("/api/current-user"), () =>
     error(401, "auth.authentication_required"),
   ),
 );
@@ -102,8 +101,10 @@ export function useTestServer() {
   });
 }
 
-export function mockSignedIn(user: User = account) {
-  server.use(http.get(url("/api/auth/me"), () => HttpResponse.json(user)));
+export function mockSignedIn(
+  user: components["schemas"]["CurrentUserOutput"] = account,
+) {
+  server.use(http.get(url("/api/current-user"), () => HttpResponse.json(user)));
 }
 
 export async function renderWithProviders({

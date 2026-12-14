@@ -6,4 +6,8 @@ export const test = base.extend({
     if (!origin) throw new Error("Smoke server did not report its URL.");
     await use(origin);
   },
+  extraHTTPHeaders: async ({ baseURL }, use) => {
+    if (!baseURL) throw new Error("Smoke server did not report its URL.");
+    await use({ Origin: baseURL });
+  },
 });

@@ -89,6 +89,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/current-user": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current User */
+        get: operations["current_user_api_current_user_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/extensions": {
         parameters: {
             query?: never;
@@ -654,6 +671,23 @@ export interface paths {
         get: operations["download_api_projects__project_id__export_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/export/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue Download Ticket */
+        post: operations["issue_download_ticket_api_projects__project_id__export_ticket_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1795,6 +1829,17 @@ export interface components {
             /** Unsettled Calls */
             unsettled_calls: number;
         };
+        /** CurrentUserOutput */
+        CurrentUserOutput: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            locale: components["schemas"]["Locale"];
+        };
         /** DeletedEntityOutput */
         DeletedEntityOutput: {
             /**
@@ -1968,6 +2013,16 @@ export interface components {
              * Format: uuid
              */
             scene_id: string;
+        };
+        /** DownloadTicketInput */
+        DownloadTicketInput: {
+            /** Query */
+            query: string;
+        };
+        /** DownloadTicketOutput */
+        DownloadTicketOutput: {
+            /** Ticket */
+            ticket: string;
         };
         /** DraftResponse */
         DraftResponse: {
@@ -5018,6 +5073,26 @@ export interface operations {
             };
         };
     };
+    current_user_api_current_user_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentUserOutput"];
+                };
+            };
+        };
+    };
     list_extensions_api_extensions_get: {
         parameters: {
             query?: never;
@@ -6378,6 +6453,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    issue_download_ticket_api_projects__project_id__export_ticket_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DownloadTicketInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadTicketOutput"];
                 };
             };
             /** @description Validation Error */

@@ -131,6 +131,7 @@ email addresses, passwords, or creative content.
 | --- | --- |
 | `POST /api/auth/login` | JSON `email`, `password`; sets the session cookie |
 | `GET /api/auth/me` | Safe profile, including role and password-change flag |
+| `GET /api/current-user` | The selected identity's current user ID, display name and locale |
 | `POST /api/auth/password` | JSON `current_password`, `new_password`; keeps only this session |
 | `POST /api/auth/logout` | Revokes this session and clears its cookie |
 | `PATCH /api/me` | Optional `display_name` and `locale`; role/status fields are rejected |
@@ -145,8 +146,27 @@ allowlist and sets the cookie Secure flag according to the scheme.
 
 Explicit values in `INKSTAGE_ALLOWED_ORIGINS` (a JSON list of exact origins) and
 `INKSTAGE_COOKIE_SECURE` override their derived values independently. Without a
-public URL or explicit overrides, cookies are Secure and writes with an Origin
-header are rejected. CLI requests without an Origin header are allowed.
+public URL or explicit overrides, cookies are Secure and the write allowlist is
+empty. API clients must send an allowed `Origin` for methods other than GET,
+HEAD and OPTIONS. API requests with `Sec-Fetch-Site: cross-site` are refused.
+The development web build and the API share FastAPI's origin.
+
+The server accepts `Host` values for `127.0.0.1`, `localhost` or `[::1]` on
+its listener port, and for the hostname and port in `INKSTAGE_PUBLIC_URL`.
+A reverse proxy must preserve the public `Host`, including a nondefault port.
+Set a public URL explicitly before listening beyond loopback. The launcher refuses
+to start without it, and a directly run ASGI server refuses requests on
+non-loopback addresses without it.
+
+Project and scene browser downloads use a signed-in POST to
+`/api/projects/{project_id}/export/ticket` followed by a GET with the ticket
+and the session cookie. Each ticket is valid for one export and its exact query
+parameters for up to 60 seconds. Issuing a ninth live ticket for a session
+discards that session's oldest ticket. A HEAD probe leaves the ticket unused.
+A GET spends it before export, so a browser retry needs a new ticket. The screen
+ignores a second click while the first request is pending. A new click after
+that issues a fresh ticket. Uvicorn's access log omits query strings, and proxies
+must also omit them from access and error logs.
 
 `INKSTAGE_SETUP_TOKEN` is reserved for the launcher. For a first run the
 launcher supplies a fresh token of at least 32 characters in the server process

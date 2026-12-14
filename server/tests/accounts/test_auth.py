@@ -327,7 +327,9 @@ async def test_origin_and_password_gate(
         assert denied.status_code == 403
         assert denied.json()["error"]["code"] == "auth.password_change_required"
     assert (
-        await client.post("/api/auth/logout", headers={"Origin": "http://test"})
+        await client.post(
+            "/api/auth/logout", headers={"Origin": "http://127.0.0.1:8000"}
+        )
     ).status_code == 204
 
 

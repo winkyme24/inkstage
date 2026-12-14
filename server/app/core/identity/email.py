@@ -29,7 +29,9 @@ class EmailIdentity:
         ).first()
         if row is None:
             return None
-        request.state.login_session, user = row
+        login_session, user = row
+        request.state.login_session = login_session
+        request.state.login_session_id = login_session.id
         return user
 
     async def check_request(self, request: Request, user: User | None) -> None:

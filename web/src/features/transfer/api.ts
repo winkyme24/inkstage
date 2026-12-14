@@ -22,7 +22,7 @@ const exportPath = "/api/projects/{project_id}/export";
 const exceedsHeader = "Inkstage-Import-Exceeds";
 const maxImportBytes = 20 * 1024 * 1024;
 
-export function exportAddress(projectId: string, options: ExportOptions) {
+function exportQuery(options: ExportOptions) {
   const query = new URLSearchParams({
     format: options.format,
     scope: options.scope,
@@ -35,11 +35,32 @@ export function exportAddress(projectId: string, options: ExportOptions) {
   if (options.scope === "scenes") {
     for (const id of options.scene_id) query.append("scene_id", id);
   }
-  return (
+  return query;
+}
+
+export async function requestBrowserDownload(
+  api: Api,
+  projectId: string,
+  options: ExportOptions,
+  signal: AbortSignal,
+) {
+  const query = exportQuery(options);
+  const { data } = await api.POST("/api/projects/{project_id}/export/ticket", {
+    params: { path: { project_id: projectId } },
+    body: { query: query.toString() },
+    signal,
+  });
+  signal.throwIfAborted();
+  if (!data?.ticket) throw new Error("Missing download ticket");
+  query.set("ticket", data.ticket);
+  const link = document.createElement("a");
+  link.href =
     exportPath.replace("{project_id}", encodeURIComponent(projectId)) +
     "?" +
-    query
-  );
+    query;
+  link.download = "";
+  link.setAttribute("referrerpolicy", "no-referrer");
+  link.click();
 }
 
 function requestExport(

@@ -17,7 +17,7 @@ from app.db.models import (
     OutlineNode,
     Project,
 )
-from app.db.session import SessionDependency, WriteSessions
+from app.db.session import SessionDependency, WriteSessions, begin_read_snapshot
 from app.services.assist.adoption_records import (
     AdoptionEffects,
     project_adoptions,
@@ -273,18 +273,12 @@ async def adoption_detail(
 async def show_adoption(
     project_id: UUID,
     adoption_id: UUID,
-    request: Request,
     user: CurrentUser,
     session: SessionDependency,
 ) -> AdoptionDetail:
-    if session.get_bind().dialect.name == "sqlite":
-        # The read transaction already provides a consistent WAL snapshot.
-        project = await project_repository(session, user.id).get(project_id)
-        return await adoption_detail(session, project, adoption_id)
-    await session.commit()
-    factory: WriteSessions = request.app.state.write_session_factory
-    async with project_writer(factory, user.id, project_id) as (reader, project):
-        return await adoption_detail(reader, project, adoption_id)
+    await begin_read_snapshot(session)
+    project = await project_repository(session, user.id).get(project_id)
+    return await adoption_detail(session, project, adoption_id)
 
 
 @router.post("/{adoption_id}/undo")

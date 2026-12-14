@@ -29,6 +29,7 @@ import {
 import { WarningMark } from "../shared/WarningMark";
 import { AccountHeader, AppFrame } from "./AppFrame";
 import { AuthScreen } from "./AuthScreen";
+import { readSessionUser } from "./email-session";
 import { Notices } from "./Notices";
 import { ProjectScope } from "./ProjectScope";
 import { RenderBoundary } from "./RenderBoundary";
@@ -37,7 +38,7 @@ import { lastOpenedProject, projectPath } from "./last-project";
 import { NotifyContext } from "./notifications";
 import type { Notice, Notify } from "./notifications";
 import { screenPattern, setupRoute, shellRoutes } from "./routes";
-import type { User } from "./session-types";
+import type { SessionUser } from "./session-types";
 import { watchSetupToken } from "./setup-token";
 import type { SetupToken } from "./setup-token";
 import { FeatureStatesContext, useSessionFeatures } from "./useFeatures";
@@ -200,13 +201,13 @@ function Shell({
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<SessionUser | null>(null);
   const [signOutDrafts, setSignOutDrafts] = useState<Draft[]>();
   const [signOutUnsafe, setSignOutUnsafe] = useState(false);
   const [signOutBusy, setSignOutBusy] = useState(false);
   const [signOutError, setSignOutError] = useState<string>();
   const backToDrafts = useRef<HTMLButtonElement>(null);
-  const identity = useRef<User | null>(null);
+  const identity = useRef<SessionUser | null>(null);
   const session = useRef<AbortController | null>(null);
   session.current ??= new AbortController();
   const address = useRef<ReturnAddress | undefined>(undefined);
@@ -256,7 +257,7 @@ function Shell({
     address.current = { path: pathname + search + hash, userId };
   }
 
-  function changeSession(nextUser: User | null) {
+  function changeSession(nextUser: SessionUser | null) {
     if (nextUser || identity.current) setSetupCompleted(false);
     session.current?.abort();
     session.current = new AbortController();
@@ -339,10 +340,7 @@ function Shell({
             setSetupCompleted(true);
           setupToken.current = undefined;
         }
-        const { data } = await api.GET("/api/auth/me", {
-          signal,
-          cache: "no-store",
-        });
+        const data = await readSessionUser(api, signal);
         if (signal.aborted || !data) return;
         await language.changeLanguage(data.locale);
         if (!signal.aborted) {
@@ -417,7 +415,7 @@ function Shell({
     void navigate("/login", { replace: true });
   }
 
-  async function accountReady(account: User) {
+  async function accountReady(account: SessionUser) {
     setupToken.current = undefined;
     await language.changeLanguage(account.locale);
     changeSession(account);
@@ -439,9 +437,7 @@ function Shell({
         undefined,
         () => session.current!.signal,
       );
-      const { data: account } = await probe.GET("/api/auth/me", {
-        cache: "no-store",
-      });
+      const account = await readSessionUser(probe);
       if (account) {
         await accountReady(account);
         setMeta(metadata);

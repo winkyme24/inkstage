@@ -58,7 +58,7 @@ async def test_setup_creates_admin_audits_and_signs_in(
     assert (await client.get("/api/meta")).json()["setup_required"] is True
 
     created = await client.post(
-        "/api/setup", json=BODY, headers={"Origin": "http://test"}
+        "/api/setup", json=BODY, headers={"Origin": "http://127.0.0.1:8000"}
     )
     assert created.status_code == 201, created.text
     assert created.json() == {
@@ -204,7 +204,9 @@ async def test_setup_refuses_token_from_earlier_start(
     async with (
         restarted.router.lifespan_context(restarted),
         AsyncClient(
-            transport=ASGITransport(app=restarted), base_url="http://test"
+            transport=ASGITransport(app=restarted),
+            base_url="http://127.0.0.1:8000",
+            headers={"Origin": "http://127.0.0.1:8000"},
         ) as client,
     ):
         old = await client.post(
@@ -244,7 +246,7 @@ async def test_setup_applies_cli_password_validation(
 async def test_setup_checks_origin(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, public_url: str | None
 ) -> None:
-    origin = public_url or "https://inkstage.example"
+    origin = public_url or "http://127.0.0.1:8000"
     monkeypatch.delenv("INKSTAGE_PUBLIC_URL", raising=False)
     if public_url:
         monkeypatch.setenv("INKSTAGE_PUBLIC_URL", public_url)
