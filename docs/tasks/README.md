@@ -87,6 +87,7 @@
 | Core suite with installed extension tables | [Task 102](102-suite-with-extension-tables.md). |
 | Estimate and ceiling | [Task 103](103-action-ceiling.md). |
 | Sign-in for an extension's identity | [Task 104](104-sign-in-seam.md). |
+| Undo inventory for installed extensions | [Task 106](106-undo-inventory-extensions.md). |
 | Windows package file count | [Task 107](107-package-file-count.md). |
 | Frontend and packaging | See the [frontend build order](../design/frontend.md#13-build-order). |
 | Scene workbench | See the [workbench build order](../design/scene-workbench.md#14-build-order). |

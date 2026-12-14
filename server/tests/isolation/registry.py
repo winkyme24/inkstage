@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from functools import cache
 from importlib.metadata import EntryPoints
 from importlib.metadata import entry_points as installed_entry_points
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import UUID
 
 from httpx import AsyncClient, Response
@@ -61,17 +61,27 @@ class Resource:
 
 
 @dataclass(frozen=True)
+class UndoJsonColumn:
+    kind: Literal["snapshot", "live_reference"]
+    reason: str = ""
+
+
+@dataclass(frozen=True)
 class IsolationContribution:
     resources: Mapping[type[OwnedMixin], Resource]
     route_allow_list: Mapping[tuple[str, str], str]
     account_tables: Mapping[str, str] = field(default_factory=dict)
     identity: IdentityFixture | None = None
     identity_provider: str | None = None
+    undo_json_columns: Mapping[tuple[str, str], UndoJsonColumn] = field(
+        default_factory=dict
+    )
 
 
 def extension_contributions() -> IsolationContribution:
     resources: dict[type[OwnedMixin], Resource] = {}
     routes: dict[tuple[str, str], str] = {}
+    undo_json_columns: dict[tuple[str, str], UndoJsonColumn] = {}
     account_tables: dict[str, str] = {}
     identity: IdentityFixture | None = None
     provider: str | None = None
@@ -81,16 +91,31 @@ def extension_contributions() -> IsolationContribution:
         assert isinstance(contribution, IsolationContribution)
         assert not resources.keys() & contribution.resources.keys()
         assert not routes.keys() & contribution.route_allow_list.keys()
+        duplicates = undo_json_columns.keys() & contribution.undo_json_columns.keys()
+        assert not duplicates, f"Duplicate undo JSON declarations: {sorted(duplicates)}"
         assert all(contribution.route_allow_list.values())
         assert not account_tables.keys() & contribution.account_tables.keys()
         for table, reason in contribution.account_tables.items():
             prefix = f"x_{entry.name}_"
             assert table.startswith(prefix) and len(table) > len(prefix)
             assert reason.strip(), f"{table} needs an account infrastructure reason"
+        for table, column in contribution.undo_json_columns:
+            prefix = f"x_{entry.name}_"
+            assert table.startswith(prefix) and len(table) > len(prefix), (
+                f"{table}.{column} must be declared by its extension"
+            )
         if contribution.identity is not None:
             assert identity is None, "Supply one isolation identity fixture"
             identity, provider = contribution.identity, entry.name
         resources.update(contribution.resources)
         routes.update(contribution.route_allow_list)
+        undo_json_columns.update(contribution.undo_json_columns)
         account_tables.update(contribution.account_tables)
-    return IsolationContribution(resources, routes, account_tables, identity, provider)
+    return IsolationContribution(
+        resources,
+        routes,
+        account_tables=account_tables,
+        identity=identity,
+        identity_provider=provider,
+        undo_json_columns=undo_json_columns,
+    )

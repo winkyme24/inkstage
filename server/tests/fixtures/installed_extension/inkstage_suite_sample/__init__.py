@@ -9,7 +9,7 @@ from fastapi import APIRouter, Request, Response
 from httpx import AsyncClient
 from httpx import Response as HttpResponse
 from pydantic import BaseModel, SecretStr
-from sqlalchemy import ForeignKey, select, true
+from sqlalchemy import JSON, ForeignKey, ForeignKeyConstraint, select, text, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -26,7 +26,7 @@ from app.db.models.projects import project_child_constraints
 from app.db.session import SessionDependency, WriteSession
 from app.extensions import EXTENSION_API, Core, FeatureState
 from app.services.projects import project_children
-from tests.isolation.registry import IsolationContribution, Resource
+from tests.isolation.registry import IsolationContribution, Resource, UndoJsonColumn
 
 COLLECTION = "/projects/{project_id}/records"
 ITEM = COLLECTION + "/{identifier}"
@@ -40,7 +40,16 @@ _FIXTURE_SECRET = token_bytes(32)
 
 class SampleRecord(ProjectChildMixin, Base):
     __tablename__ = "x_suite_sample_records"
-    __table_args__ = project_child_constraints(__tablename__)
+    __table_args__ = (
+        *project_child_constraints(__tablename__),
+        ForeignKeyConstraint(
+            ("scene_version_id", "owner_id"),
+            ("scene_versions.id", "scene_versions.owner_id"),
+        ),
+    )
+
+    scene_version_id: Mapped[UUID | None]
+    snapshot: Mapped[dict[str, bool]] = mapped_column(JSON, server_default=text("'{}'"))
 
 
 class SampleAccount(Base):
@@ -192,7 +201,7 @@ class SampleExtension:
             rows = await project_children(
                 session, user.id, project_id, SampleRecord, true(), for_update=True
             )
-            return {"id": (await rows.create()).id}
+            return {"id": (await rows.create(snapshot={"created": True})).id}
 
         return [router]
 
@@ -249,6 +258,12 @@ def isolation() -> IsolationContribution:
                 "POST",
                 SIGN_IN,
             ): "Authenticates a sample account and returns its own management flag.",
+        },
+        undo_json_columns={
+            (SampleRecord.__tablename__, "snapshot"): UndoJsonColumn(
+                "snapshot",
+                "Stores only boolean flags copied when the record was created.",
+            )
         },
         account_tables={
             "x_suite_sample_accounts": "Sign-in proofs and management status only."
