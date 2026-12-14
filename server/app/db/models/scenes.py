@@ -101,6 +101,7 @@ class SceneVersion(ProjectChildMixin, Base):
         _project_reference("run_id", "assist_runs"),
         _project_reference("action_id", "actions"),
         _project_reference("call_id", "model_calls"),
+        _project_reference("import_id", "manuscript_receipts"),
         UniqueConstraint("id", "scene_id", "owner_id", "project_id"),
         CheckConstraint(
             "origin IN ('generated', 'author', 'edited', 'mixed', 'imported')",
@@ -226,6 +227,12 @@ class ManuscriptReceipt(ProjectChildMixin, Base):
     __tablename__ = "manuscript_receipts"
     __table_args__ = (
         *project_child_constraints("manuscript_receipts"),
+        UniqueConstraint(
+            "id",
+            "owner_id",
+            "project_id",
+            name="uq_manuscript_receipts_id_owner_id_project_id",
+        ),
         Index("ix_manuscript_receipts_owner_id_project_id", "owner_id", "project_id"),
     )
 

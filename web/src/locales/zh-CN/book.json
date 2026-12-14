@@ -134,7 +134,12 @@
     "chapterHeading": "章名或原题",
     "volumeHeading": "卷名或原题",
     "requiredHeading": "请输入原题，或选择编号方式。",
-    "giveStart": "把章首从『{{leader}}』还给『{{scene}}』。"
+    "giveStart": "把章首从『{{leader}}』还给『{{scene}}』。",
+    "restoreImportHeading": "将『{{heading}}』恢复到『{{scene}}』吗？",
+    "restoreImportUnheaded": "将『{{scene}}』恢复为原来的无标题开篇吗？",
+    "restoreImportFollowing": "以下后续场景将随原标题一并归入。",
+    "restoreImportOnlyScene": "恢复后的开篇只包含这一场。",
+    "restoreImportSave": "保存排版后，改动才会生效。"
   },
   "notice": {
     "chapter": "章",
@@ -156,6 +161,7 @@
     "importHeadingAvailable": "『{{subject}}』已按当前分组恢复。可在成书中重新应用原标题『{{heading}}』。",
     "importGroupingAvailable": "『{{subject}}』已按当前分组恢复。可在成书中调整该场的分组。",
     "reviewOriginalMark": "在成书中查看分组",
+    "restoreImportHeading": "恢复原标题",
     "volumeClosed": "{{group}}移到了另一章里面，{{volume}}已合上。",
     "volumeMoved": "{{volume}}随{{group}}一同移动。",
     "sceneJoined": "『{{subject}}』已加入{{group}}。",

@@ -181,6 +181,7 @@ function BookEditor({
   const [review, setReview] = useState<Report>();
   const reviewDestination = useRef<string>(undefined);
   const [returnedStart, setReturnedStart] = useState(false);
+  const [headingOffer, setHeadingOffer] = useState<string>();
   const index = new Map(scenes.map((scene) => [scene.id, scene]));
   const deletedNames = new Map(deleted.map(({ id, title }) => [id, title]));
   const { id: projectId } = project;
@@ -217,7 +218,41 @@ function BookEditor({
       key.startsWith("mark:") ? [key.slice(5)] : [],
     ),
   );
+  const availableChanges = changes.filter(
+    (change) => !change.original_mark || !editedMarks.has(change.scene_id),
+  );
+  const requestedHeading =
+    headingOffer ?? (params.has("restoreHeading") ? subject : null);
+  const offeredHeading = availableChanges.find(
+    ({ scene_id, original_mark }) =>
+      scene_id === requestedHeading && original_mark,
+  )?.original_mark;
   const draftContents = previewContents(chapters, scenes, marks, editedMarks);
+  const offeredScene = offeredHeading && index.get(offeredHeading.scene_id);
+  const offeredTitle =
+    offeredHeading &&
+    [
+      offeredHeading.volume_heading ?? offeredHeading.volume_title,
+      offeredHeading.heading ?? offeredHeading.title,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const followingScenes = offeredHeading
+    ? previewContents(
+        chapters,
+        scenes,
+        new Map(marks).set(offeredHeading.scene_id, offeredHeading),
+        new Set(editedMarks).add(offeredHeading.scene_id),
+      )
+        .filter((chapter) =>
+          offeredHeading.start === "volume"
+            ? chapter.volume_id === offeredHeading.scene_id
+            : chapter.scene_id === offeredHeading.scene_id,
+        )
+        .flatMap(({ scenes: ids }) =>
+          ids.filter((id) => id !== offeredHeading.scene_id),
+        )
+    : [];
   const numberingChanged = (
     ["numerals", "starting_number", "chapter_word", "volume_word"] as const
   ).some((field) => editor.draft?.fields[settingKey(field)] !== undefined);
@@ -373,6 +408,15 @@ function BookEditor({
     next.delete("giveStart");
     setParams(next, { preventScrollReset: true });
     setReturnedStart(false);
+  }
+
+  function closeHeadingOffer() {
+    setHeadingOffer(undefined);
+    if (params.has("restoreHeading")) {
+      const next = new URLSearchParams(params);
+      next.delete("restoreHeading");
+      setParams(next, { replace: true, preventScrollReset: true });
+    }
   }
 
   async function openExport(entry: OutputFormat) {
@@ -654,8 +698,9 @@ function BookEditor({
         )}
         <GroupingNotice
           projectId={projectId}
-          changes={changes}
+          changes={availableChanges}
           names={labels}
+          onRestoreHeading={(mark) => setHeadingOffer(mark.scene_id)}
         />
         {startSubjectName && startLeaderName && (
           <Notice
@@ -673,6 +718,48 @@ function BookEditor({
           </Notice>
         )}
       </aside>
+      {offeredHeading && offeredScene && (
+        <ConfirmDialog
+          open
+          title={t("book:notice.restoreImportHeading")}
+          description={
+            offeredTitle
+              ? t("book:editor.restoreImportHeading", {
+                  scene: offeredScene.title,
+                  heading: offeredTitle,
+                })
+              : t("book:editor.restoreImportUnheaded", {
+                  scene: offeredScene.title,
+                })
+          }
+          confirmLabel={t("book:editor.apply")}
+          onOpenChange={(open) => {
+            if (!open) closeHeadingOffer();
+          }}
+          onConfirm={() => {
+            editor.stage({
+              [markKey(offeredHeading.scene_id)]: offeredHeading,
+            });
+            closeHeadingOffer();
+          }}
+        >
+          {followingScenes.length ? (
+            <>
+              <p>{t("book:editor.restoreImportFollowing")}</p>
+              <ul>
+                {followingScenes.map((id) => (
+                  <li key={id}>
+                    {index.get(id)?.title ?? t("book:notice.scene")}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p>{t("book:editor.restoreImportOnlyScene")}</p>
+          )}
+          <p>{t("book:editor.restoreImportSave")}</p>
+        </ConfirmDialog>
+      )}
       {selection && markDraft && (
         <ConfirmDialog
           open

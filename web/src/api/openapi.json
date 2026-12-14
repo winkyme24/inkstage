@@ -4470,6 +4470,16 @@
           "form": {
             "$ref": "#/components/schemas/OutputForm"
           },
+          "original_mark": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LayoutMark"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "other_scene_id": {
             "anyOf": [
               {

@@ -96,6 +96,21 @@ def _apply_mark(
         marks[identifier] = mark
 
 
+def import_offer_notice(
+    mark: LayoutMark, scene_title: str, leader: UUID | None = None
+) -> LayoutChange:
+    return LayoutChange(
+        form="novel",
+        code="import_start_available",
+        scene_id=mark.scene_id,
+        scene_title=scene_title,
+        other_scene_id=leader,
+        chapter=mark.heading or mark.title,
+        volume=mark.volume_heading or mark.volume_title,
+        original_mark=mark if mark.start in {"chapter", "volume"} else None,
+    )
+
+
 def _positions(order: list[UUID]) -> dict[UUID, Neighbours]:
     return {
         identifier: Neighbours(
@@ -382,21 +397,21 @@ def revise_grouping(
     record = records.pop(scene_id, None)
     import_record = (
         record
-        if act == "restore" and record is not None and record.import_restore is not None
+        if act in {"restore", "delete"}
+        and record is not None
+        and record.import_restore is not None
         else None
     )
-    saved_mark = (
-        next(
-            (
-                change.before
-                for change in import_record.marks
-                if change.scene_id == scene_id
-            ),
-            None,
+    saved_mark = record.original_import_mark() if record is not None else None
+    if (
+        record is not None
+        and record.import_restore is not None
+        and any(
+            change.scene_id == scene_id and previous.get(scene_id) != change.after
+            for change in record.marks
         )
-        if import_record is not None
-        else None
-    )
+    ):
+        saved_mark = None
     untouched = import_record is not None and all(
         previous.get(change.scene_id) == change.after for change in import_record.marks
     )
@@ -428,9 +443,20 @@ def revise_grouping(
             )
         )
 
+    def keep_offer(mark: LayoutMark) -> None:
+        records[scene_id] = ActRecord(
+            scene_id=scene_id,
+            act="restore",
+            before=None,
+            after=None,
+            marks=[],
+            import_offer=mark,
+        )
+
     if (
         record is not None
         and record.import_restore is None
+        and (act != "delete" or saved_mark is None)
         and REVERSE_ACT[record.act] == act
         and record.after == origin
         and record.before == destination
@@ -442,7 +468,7 @@ def revise_grouping(
             _apply_mark(marks, change.scene_id, change.before)
         groups = chapters(after, marks, form)
         restored = groups.get(scene_id)
-        return [
+        restored_notices = [
             LayoutChange(
                 form=form,
                 code="marks_restored",
@@ -459,6 +485,22 @@ def revise_grouping(
                 ),
             )
         ]
+        if act == "restore" and saved_mark is not None and restored is not None:
+            notices.extend(restored_notices)
+            if saved_mark.start == "continue" and marks.get(scene_id) != saved_mark:
+                announce(
+                    "break_added",
+                    restored.first,
+                    restored.name,
+                    previous_scene=destination.left if destination else None,
+                )
+            if marks.get(scene_id) != saved_mark:
+                notices.append(
+                    import_offer_notice(saved_mark, titles[scene_id], restored.first)
+                )
+                keep_offer(saved_mark)
+            return notices
+        return restored_notices
 
     if old_order == new_order:
         if previous.get(scene_id) != marks.get(scene_id):
@@ -576,7 +618,7 @@ def revise_grouping(
     mark = marks.get(scene_id, LayoutMark(scene_id=scene_id))
     joined = departing and original.start in {"join", "continue"}
     broken_import = (
-        untouched and saved_mark is not None and saved_mark.start == "continue"
+        act == "restore" and saved_mark is not None and saved_mark.start == "continue"
     )
     # An unmarked screenplay scene already joins the episode before it.
     default_join = inside and form == "screenplay" and mark.start is None
@@ -660,13 +702,11 @@ def revise_grouping(
     if broken_import and current is not None:
         announce("break_added", current.first, current.name, previous_scene=left)
 
-    if import_record is not None and saved_mark is not None and current is not None:
-        announce(
-            "import_start_available",
-            current.first,
-            saved_mark.heading or saved_mark.title,
-            saved_mark.volume_heading or saved_mark.volume_title,
-        )
+    if act == "restore" and saved_mark is not None and current is not None:
+        if marks.get(scene_id) != saved_mark:
+            notices.append(
+                import_offer_notice(saved_mark, titles[scene_id], current.first)
+            )
     elif record is not None and current is not None:
         holder = next(
             (
@@ -759,8 +799,20 @@ def revise_grouping(
                 ]
             }
         )
-    elif changes or any(identifier != scene_id for identifier in affected):
+    elif act == "restore" and saved_mark is not None:
+        if marks.get(scene_id) != saved_mark:
+            keep_offer(saved_mark)
+    elif (
+        changes
+        or saved_mark is not None
+        or any(identifier != scene_id for identifier in affected)
+    ):
         records[scene_id] = ActRecord(
-            scene_id=scene_id, act=act, before=origin, after=destination, marks=changes
+            scene_id=scene_id,
+            act=act,
+            before=origin,
+            after=destination,
+            marks=changes,
+            import_offer=saved_mark if marks.get(scene_id) != saved_mark else None,
         )
     return notices
