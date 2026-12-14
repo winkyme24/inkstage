@@ -1,0 +1,26 @@
+import { useTranslation } from "react-i18next";
+import { registerNavigation } from "../../shell/navigation";
+import { registerShellRoute } from "../../shell/routes";
+
+const path = "/me/x/sample";
+const feature = "sample.read";
+
+function Sample() {
+  const { t } = useTranslation();
+  return (
+    <>
+      <h1>{t("x-sample:title")}</h1>
+      <p>{t("x-sample:body")}</p>
+    </>
+  );
+}
+
+registerNavigation({
+  id: "sample",
+  area: "account",
+  route: path,
+  labelKey: "x-sample:title",
+  order: 100,
+  feature,
+});
+registerShellRoute({ path, Component: Sample, feature });

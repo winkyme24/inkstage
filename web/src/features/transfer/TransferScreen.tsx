@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -10,6 +11,7 @@ import { ErrorState } from "../../shared/RegionStates";
 import { ProjectPage } from "../../shared/ScreenLayout";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
+import { useSignedInUser } from "../../shell/user-context";
 import { inspectExport, exportAddress, isSessionError } from "./api";
 import type { Destination, ExportOptions } from "./api";
 import { CardSelection } from "./CardSelection";
@@ -158,6 +160,20 @@ function TransferContent({
   projectName: string;
 }) {
   const { t } = useTranslation();
+  const api = useApi();
+  const { id: userId } = useSignedInUser();
+  const { data: extensions, isError } = useQuery({
+    queryKey: ["installed-extensions", userId],
+    queryFn: async ({ signal }) =>
+      (await api.GET("/api/extensions", { signal, cache: "no-store" })).data,
+    retry: false,
+  });
+  const storesProjectData =
+    !isError &&
+    extensions?.some(
+      (entry) =>
+        "stores_project_data" in entry && entry.stores_project_data === true,
+    );
   const selectionHint = useId();
   const exportNotice = useId();
   const [format, setFormat] = useState<ExportOptions["format"]>("bundle");
@@ -255,6 +271,7 @@ function TransferContent({
               ? t("transfer:markdownIncludesHidden")
               : t("transfer:exclusions")}
           </Notice>
+          {storesProjectData && <p>{t("transfer:extensionExport")}</p>}
         </div>
         {!options ? (
           <div className={styles.download}>

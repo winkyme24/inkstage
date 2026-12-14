@@ -233,4 +233,6 @@ data/
 .env.*
 !.env.example
 node_modules/
+/web/src/extensions/*
+!/web/src/extensions/README.md
 

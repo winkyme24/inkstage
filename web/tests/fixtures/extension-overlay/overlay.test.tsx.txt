@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { beforeAll, expect, test, vi } from "vitest";
+import { registerExtensionRoutes } from "../src/register-features";
+import { registerShellRoute } from "../src/shell/routes";
+import type { components } from "../src/api/schema";
+import {
+  account,
+  error,
+  mockSignedIn,
+  renderWithProviders,
+  server,
+  url,
+  useTestServer,
+} from "./support";
+
+const home = "/projects";
+const route = "/me/x/sample";
+const feature = "sample.read";
+const discovery = url("/api/features");
+const label = "Sample notebook";
+
+beforeAll(async () => {
+  await registerExtensionRoutes();
+  registerShellRoute({ path: home, Component: () => <h1>Project list</h1> });
+});
+useTestServer();
+
+type State = components["schemas"]["Allowed" | "Trial" | "Locked"];
+const reported: State[] = [
+  { state: "allowed" },
+  { state: "trial", remaining: 1 },
+  { state: "locked", reason: "unavailable" },
+];
+
+test.each(reported)(
+  "renders the route for $state and shares one lookup across screens",
+  async (state) => {
+    mockSignedIn();
+    const lookup = vi.fn(() => HttpResponse.json({ [feature]: state }));
+    server.use(http.get(discovery, lookup));
+    await renderWithProviders({ path: home });
+    await userEvent.click(await screen.findByRole("link", { name: label }));
+    expect(await screen.findByRole("heading", { name: label })).toBeVisible();
+    expect(screen.getByText("An invented notebook.")).toBeVisible();
+    expect(lookup).toHaveBeenCalledOnce();
+  },
+);
+
+test("shows Chinese copy and keeps a direct route readable while lookup is pending or fails", async () => {
+  mockSignedIn({ ...account, locale: "zh-CN" });
+  let fail = () => {};
+  const pending = new Promise<void>((resolve) => {
+    fail = resolve;
+  });
+  const lookup = vi.fn(async () => {
+    await pending;
+    return error(503, "unknown");
+  });
+  server.use(http.get(discovery, lookup));
+  await renderWithProviders({ path: route });
+  expect(
+    await screen.findByRole("heading", { name: "示例笔记本" }),
+  ).toBeVisible();
+  expect(screen.getByText("这是一本虚构的笔记本。")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "示例笔记本" })).toBeNull();
+  try {
+    await waitFor(() => expect(lookup).toHaveBeenCalledOnce());
+  } finally {
+    fail();
+  }
+  await waitFor(() => expect(lookup).toHaveReturned());
+  expect(screen.queryByRole("link", { name: "示例笔记本" })).toBeNull();
+});
+
+test("discards the signed-out account's answer and hides a feature the next account does not have", async () => {
+  mockSignedIn();
+  const other = { ...account, id: "00000000-0000-4000-8000-000000000002" };
+  const lookup = vi
+    .fn()
+    .mockImplementationOnce(() =>
+      HttpResponse.json({ [feature]: { state: "allowed" } }),
+    )
+    .mockImplementation(() => HttpResponse.json({}));
+  server.use(
+    http.get(discovery, lookup),
+    http.post(
+      url("/api/auth/logout"),
+      () => new HttpResponse(null, { status: 204 }),
+    ),
+    http.post(url("/api/auth/login"), () => HttpResponse.json(other)),
+  );
+  await renderWithProviders({ path: home });
+  expect(await screen.findByRole("link", { name: label })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  await screen.findByRole("heading", { name: "Sign in" });
+  expect(screen.queryByRole("link", { name: label })).toBeNull();
+  await userEvent.type(screen.getByLabelText("Email"), other.email);
+  await userEvent.type(
+    screen.getByLabelText("Password", { exact: true }),
+    "invented password",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByRole("heading", { name: "Project list" });
+  await waitFor(() => expect(lookup).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("link", { name: label })).toBeNull();
+});

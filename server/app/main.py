@@ -60,9 +60,7 @@ logger = logging.getLogger(__name__)
 _CORE_TABLES = frozenset(Base.metadata.tables.values())
 
 
-def create_app(
-    settings: Settings | None = None, *, include_extension_schema: bool = True
-) -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:
     configured = settings if settings is not None else Settings()
     web_dir = configured.web_dir
     web_build_available = web_dir is not None and (web_dir / "index.html").is_file()
@@ -200,9 +198,7 @@ def create_app(
     application.include_router(usage_router)
     application.include_router(credentials_router)
     application.include_router(model_presets_router)
-    application.include_router(
-        extensions_router, include_in_schema=include_extension_schema
-    )
+    application.include_router(extensions_router)
 
     base_openapi = application.openapi
 

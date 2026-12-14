@@ -6,6 +6,7 @@ import type { SetupToken } from "./setup-token";
 interface ShellRoute {
   path: string;
   Component: ComponentType;
+  feature?: string;
 }
 
 const routes = new Map<string, ShellRoute>();

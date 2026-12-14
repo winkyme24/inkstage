@@ -12,6 +12,34 @@ const config = {
 };
 
 it.each([
+  [
+    "src/extensions/sample/route.ts",
+    'import "../../features/keys/public";',
+    "extensionFeature",
+  ],
+  [
+    "src/extensions/sample/route.ts",
+    'import.meta.glob("../../features/**/*.tsx");',
+    "extensionFeature",
+  ],
+  ["src/shell/panel.ts", 'import "../extensions/sample/panel";', "extension"],
+  [
+    "src/features/keys/panel.ts",
+    'import("/src/extensions/sample/panel");',
+    "extension",
+  ],
+  [
+    "src/register-features.ts",
+    'import.meta.glob("./extensions/**/*");',
+    "extension",
+  ],
+])("enforces extension imports from %s with %s", (file, code, expected) => {
+  expect(
+    linter.verify(code, config, file).map((message) => message.messageId),
+  ).toEqual([expected]);
+});
+
+it.each([
   'import "./local";',
   'import type { components } from "../../../api/schema";',
   'import "../../../shell/session";',

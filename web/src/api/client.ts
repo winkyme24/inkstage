@@ -3,14 +3,14 @@ import type { i18n } from "i18next";
 import type { paths } from "./schema";
 import { ApiError, responseError } from "./errors";
 
-export function createApi(
+function createApiClient<Paths extends object>(
   language: i18n,
   handleError: (error: ApiError) => void,
   origin = window.location.origin,
   sessionSignal?: () => AbortSignal,
 ) {
   // Request requires an absolute URL. The browser's own origin is the only base.
-  const api = createClient<paths>({
+  const api = createClient<Paths>({
     baseUrl: origin,
     credentials: "include",
   });
@@ -98,4 +98,20 @@ export function createApi(
   return api;
 }
 
+export function createApi(
+  language: i18n,
+  handleError: (error: ApiError) => void,
+  origin = window.location.origin,
+  sessionSignal?: () => AbortSignal,
+) {
+  function client<Paths extends object>() {
+    return createApiClient<Paths>(language, handleError, origin, sessionSignal);
+  }
+  return Object.assign(client<paths>(), { extension: client });
+}
+
 export type Api = ReturnType<typeof createApi>;
+
+export function createExtensionApi<Paths extends object>(api: Api) {
+  return api.extension<Paths>();
+}

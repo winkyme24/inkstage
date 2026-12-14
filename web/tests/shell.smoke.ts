@@ -33,6 +33,12 @@ const test = base.extend<{ browserContract: void }>({
 });
 
 test("signs in and out with the SQLite-backed server", async ({ page }) => {
+  const discoveryRequests: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname === "/api/features" || pathname === "/api/extensions")
+      discoveryRequests.push(pathname);
+  });
   const email = process.env.INKSTAGE_SMOKE_EMAIL;
   const password = process.env.INKSTAGE_SMOKE_PASSWORD;
   if (!email || !password) throw new Error("Smoke account was not configured.");
@@ -63,6 +69,7 @@ test("signs in and out with the SQLite-backed server", async ({ page }) => {
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   expect((await page.request.get("/api/auth/me")).status()).toBe(401);
+  expect(discoveryRequests).toEqual([]);
 });
 
 test("keeps not-found and project status panels inset and compact", async ({

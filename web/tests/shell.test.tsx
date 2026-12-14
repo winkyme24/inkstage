@@ -6,13 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import {
-  fireEvent,
-  renderHook,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { useLocation } from "react-router";
@@ -23,7 +17,6 @@ import { EmptyState } from "../src/shared/RegionStates";
 import { useApi } from "../src/shell/api-context";
 import { registerNavigation } from "../src/shell/navigation";
 import { registerShellRoute } from "../src/shell/routes";
-import { useFeatures } from "../src/shell/useFeatures";
 
 import {
   account,
@@ -31,6 +24,7 @@ import {
   error,
   meta,
   mockProject,
+  mockSignedIn,
   project,
   renderWithProviders,
   server,
@@ -606,9 +600,25 @@ describe("authentication form errors", () => {
   });
 });
 
-it("reports no registered features", () => {
-  expect(renderHook(useFeatures).result.current).toEqual({});
-});
+it.each([false, true])(
+  "queries feature states only when a route names a feature (%s)",
+  async (hasFeature) => {
+    mockSignedIn();
+    if (hasFeature) {
+      registerShellRoute({
+        path: "/me/x/sample",
+        feature: "sample.read",
+        Component: () => null,
+      });
+    }
+    const lookup = vi.fn(() => HttpResponse.json({}));
+    server.use(http.get(url("/api/features"), lookup));
+    await show();
+    await screen.findByRole("heading", { name: "Projects" });
+    if (hasFeature) await waitFor(() => expect(lookup).toHaveBeenCalledOnce());
+    else expect(lookup).not.toHaveBeenCalled();
+  },
+);
 
 it("renders registered project links in the header beside account navigation", async () => {
   registerNavigation({

@@ -1,4 +1,5 @@
 {
+  "featureLocked": "This feature is unavailable right now.",
   "network": "Couldn't reach Inkstage. Check the connection and try again.",
   "writeOutcomeUnknown": "Inkstage couldn't confirm the result. Check whether the change was saved before trying again.",
   "unexpected": "Inkstage received an unexpected response.",

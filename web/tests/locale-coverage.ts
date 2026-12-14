@@ -25,21 +25,50 @@ function stringCodes(value: unknown): string[] {
   );
 }
 
-function assertNamedCodes(value: unknown, path: string[] = []): void {
+function discriminatorTags(value: unknown): string[] {
+  const schema = record(value);
+  const discriminator = record(schema.discriminator);
+  const property = discriminator.propertyName;
+  const tags =
+    typeof property === "string"
+      ? Object.entries(record(discriminator.mapping)).flatMap(([tag, ref]) =>
+          typeof ref === "string" && ref.startsWith("#/components/schemas/")
+            ? [`${ref}/properties/${property}=${tag}`]
+            : [],
+        )
+      : [];
+  return [
+    ...tags,
+    ...Object.values(Array.isArray(value) ? value : schema).flatMap(
+      discriminatorTags,
+    ),
+  ];
+}
+
+function assertNamedCodes(
+  value: unknown,
+  tags: Set<string>,
+  path: string[] = [],
+): void {
+  const schema = record(value);
   if (
     stringCodes(value).length &&
-    !(path.length === 3 && path[0] === "components" && path[1] === "schemas")
+    !(path.length === 3 && path[0] === "components" && path[1] === "schemas") &&
+    !(
+      typeof schema.const === "string" &&
+      tags.has(`#/${path.join("/")}=${schema.const}`)
+    )
   ) {
     throw new Error(`Expected a named OpenAPI enum at ${path.join(".")}`);
   }
   const children = Array.isArray(value) ? value : record(value);
   for (const [key, child] of Object.entries(children)) {
-    assertNamedCodes(child, [...path, key]);
+    assertNamedCodes(child, tags, [...path, key]);
   }
 }
 
 export function apiCodeKeys(document: unknown): string[] {
-  assertNamedCodes(document);
+  assertNamedCodes(document, new Set(discriminatorTags(document)));
   const openapi = record(document);
   const keys = Object.entries(
     record(record(openapi.components).schemas),

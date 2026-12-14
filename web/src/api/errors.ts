@@ -28,7 +28,9 @@ export async function responseError(response: Response, language: i18n) {
     return new ApiError(
       response.status,
       error.code,
-      error.message,
+      error.code === "feature.locked"
+        ? language.t("errors:featureLocked")
+        : error.message,
       error.params,
     );
   }
