@@ -61,7 +61,6 @@ logger = logging.getLogger(__name__)
 def create_app(
     settings: Settings | None = None,
     *,
-    include_extension_schema: bool = True,
     extensions: tuple[LoadedExtension, ...] | None = None,
 ) -> FastAPI:
     configured = settings if settings is not None else Settings()
@@ -219,9 +218,7 @@ def create_app(
     application.include_router(usage_router)
     application.include_router(credentials_router)
     application.include_router(model_presets_router)
-    application.include_router(
-        extensions_router, include_in_schema=include_extension_schema
-    )
+    application.include_router(extensions_router)
 
     base_openapi = application.openapi
 

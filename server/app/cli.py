@@ -172,7 +172,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             from app.main import create_app
 
-            schema = create_app(include_extension_schema=False).openapi()
+            schema = create_app().openapi()
         finally:
             Settings.model_config["env_file"] = env_file
         print(json.dumps(schema, indent=2, sort_keys=True))

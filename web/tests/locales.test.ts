@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { providerCauseKeys, validationKeys } from "../src/api/errors";
 import openapi from "../src/api/openapi.json";
-import { initializeI18n, resources } from "../src/locales/i18n";
+import { initializeI18n, loadResources } from "../src/locales/i18n";
+import { registerExtensionRoutes } from "../src/register-features";
 import { navigationEntries } from "../src/shell/navigation";
-import "../src/register-features";
+import { shellRoutes } from "../src/shell/routes";
 import {
   apiCodeKeys,
   localeKeys,
@@ -12,11 +13,21 @@ import {
 } from "./locale-coverage";
 
 const apiKeys = apiCodeKeys(openapi);
-const source = import.meta.glob<string>("../src/**/*.{ts,tsx}", {
+const sources = import.meta.glob<string>("../src/**/*.{ts,tsx}", {
   eager: true,
   query: "?raw",
   import: "default",
 });
+const coreEntries = navigationEntries();
+const coreRoutes = shellRoutes();
+const includeExtensions = import.meta.env.MODE === "extensions";
+if (includeExtensions) await registerExtensionRoutes();
+const resources = await loadResources();
+const source = Object.fromEntries(
+  Object.entries(sources).filter(
+    ([file]) => includeExtensions || !file.startsWith("../src/extensions/"),
+  ),
+);
 const expected = sortedKeys([
   ...sourceKeys(source, apiKeys),
   ...apiKeys,
@@ -30,9 +41,9 @@ const expected = sortedKeys([
 
 describe("locale coverage", () => {
   it("leaves registered core navigation ungated", () => {
-    const entries = navigationEntries();
-    expect(entries.length).toBeGreaterThan(0);
-    expect(entries.every((entry) => !("feature" in entry))).toBe(true);
+    expect(coreEntries.length).toBeGreaterThan(0);
+    expect(coreEntries.every((entry) => !("feature" in entry))).toBe(true);
+    expect(coreRoutes.every((route) => !("feature" in route))).toBe(true);
   });
 
   it("includes every namespace in both locales", () => {

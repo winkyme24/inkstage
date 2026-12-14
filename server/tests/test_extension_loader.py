@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from pathlib import Path
 
@@ -291,6 +292,7 @@ async def test_registration_is_lifespan_local_and_preserves_web_fallback(
     settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     (tmp_path / "index.html").write_text("Sample app", encoding="utf-8")
     app = main.create_app(settings.model_copy(update={"web_dir": tmp_path}))
@@ -305,6 +307,10 @@ async def test_registration_is_lifespan_local_and_preserves_web_fallback(
     for _ in range(2):
         async with app.router.lifespan_context(app):
             assert path in app.openapi()["paths"]
+            assert cli(["openapi"]) == 0
+            exported = json.loads(capsys.readouterr().out)["paths"]
+            assert {"/api/features", "/api/extensions"} <= exported.keys()
+            assert path not in exported
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://test"
             ) as client:

@@ -386,6 +386,18 @@
         "maxItems": 20,
         "type": "array"
       },
+      "Allowed": {
+        "properties": {
+          "state": {
+            "const": "allowed",
+            "default": "allowed",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "title": "Allowed",
+        "type": "object"
+      },
       "Anchor": {
         "additionalProperties": false,
         "properties": {
@@ -2773,6 +2785,32 @@
         ],
         "type": "string"
       },
+      "ExtensionInfo": {
+        "properties": {
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Features",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "stores_project_data": {
+            "title": "Stores Project Data",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "features",
+          "stores_project_data"
+        ],
+        "title": "ExtensionInfo",
+        "type": "object"
+      },
       "FigureContent": {
         "additionalProperties": false,
         "properties": {
@@ -4303,6 +4341,7 @@
         ],
         "type": "string"
       },
+      "JsonValue": {},
       "JustifyContent": {
         "additionalProperties": false,
         "properties": {
@@ -4813,6 +4852,25 @@
           "zh-CN"
         ],
         "type": "string"
+      },
+      "Locked": {
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "const": "locked",
+            "default": "locked",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "Locked",
+        "type": "object"
       },
       "LoginInput": {
         "properties": {
@@ -10006,6 +10064,39 @@
         "title": "TreeNode",
         "type": "object"
       },
+      "Trial": {
+        "properties": {
+          "limits": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limits"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "state": {
+            "const": "trial",
+            "default": "trial",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "remaining"
+        ],
+        "title": "Trial",
+        "type": "object"
+      },
       "TrimmedText": {
         "type": "string"
       },
@@ -11352,6 +11443,74 @@
           }
         },
         "summary": "Change Password"
+      }
+    },
+    "/api/extensions": {
+      "get": {
+        "operationId": "list_extensions_api_extensions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExtensionInfo"
+                  },
+                  "title": "Response List Extensions Api Extensions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Extensions",
+        "tags": [
+          "extensions"
+        ]
+      }
+    },
+    "/api/features": {
+      "get": {
+        "operationId": "list_features_api_features_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "discriminator": {
+                      "mapping": {
+                        "allowed": "#/components/schemas/Allowed",
+                        "locked": "#/components/schemas/Locked",
+                        "trial": "#/components/schemas/Trial"
+                      },
+                      "propertyName": "state"
+                    },
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/Allowed"
+                      },
+                      {
+                        "$ref": "#/components/schemas/Trial"
+                      },
+                      {
+                        "$ref": "#/components/schemas/Locked"
+                      }
+                    ]
+                  },
+                  "title": "Response List Features Api Features Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Features",
+        "tags": [
+          "extensions"
+        ]
       }
     },
     "/api/health": {

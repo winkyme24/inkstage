@@ -40,6 +40,7 @@ import { screenPattern, setupRoute, shellRoutes } from "./routes";
 import type { User } from "./session-types";
 import { watchSetupToken } from "./setup-token";
 import type { SetupToken } from "./setup-token";
+import { FeatureStatesContext, useSessionFeatures } from "./useFeatures";
 import { UserContext } from "./user-context";
 import styles from "./App.module.css";
 
@@ -302,6 +303,10 @@ function Shell({
   );
 
   const [meta, setMeta] = useState<components["schemas"]["MetaResponse"]>();
+  const featureStates = useSessionFeatures(
+    api,
+    ready && !originMismatch && !startupError ? user : null,
+  );
   const [setupCompleted, setSetupCompleted] = useState(false);
   const [, setSetupLinkVersion] = useState(0);
   const [dismissedSetupFor, setDismissedSetupFor] = useState<string>();
@@ -688,7 +693,9 @@ function Shell({
         <PricingDateContext.Provider
           value={meta?.official_prices_as_of ?? null}
         >
-          {screen()}
+          <FeatureStatesContext.Provider value={featureStates}>
+            {screen()}
+          </FeatureStatesContext.Provider>
         </PricingDateContext.Provider>
       </NotifyContext.Provider>
       {signOutDrafts && (

@@ -2,7 +2,25 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const featureRoot = fileURLToPath(new URL("../src/features", import.meta.url));
+const extensionRoot = fileURLToPath(
+  new URL("../src/extensions", import.meta.url),
+);
 const webRoot = fileURLToPath(new URL("../", import.meta.url));
+const extensionGlobs = new Map([
+  [
+    path.join(webRoot, "src", "register-features.ts"),
+    "@inkstage-overlays/*/**/*.route.tsx",
+  ],
+  [
+    path.join(webRoot, "src", "locales", "i18n.ts"),
+    "@inkstage-overlays/*/locales/{en,zh-CN}/*.json",
+  ],
+]);
+
+function within(root, filename) {
+  const [parent] = path.relative(root, filename).split(path.sep);
+  return parent !== ".." && !path.isAbsolute(parent);
+}
 
 function featureOf(filename) {
   const parts = path.relative(featureRoot, filename).split(path.sep);
@@ -52,6 +70,8 @@ export default {
       boundary:
         "Use another feature's public.ts or invalidate queries with its keys.ts.",
       inward: "Shared and API modules cannot import a feature.",
+      extension: "Core modules cannot import an extension.",
+      extensionFeature: "Extensions cannot import a core feature.",
       dynamic:
         "Use a literal module specifier so the feature boundary can be checked.",
       invalidate: "Use cross-feature query keys only in invalidateQueries.",
@@ -61,6 +81,7 @@ export default {
   create(context) {
     const filename = context.filename;
     const feature = featureOf(filename);
+    const extension = within(extensionRoot, filename);
 
     function resolve(specifier) {
       return specifier.startsWith("/")
@@ -84,12 +105,40 @@ export default {
 
       const specifier = source.value;
       if (glob && specifier.startsWith("!")) return;
+      if (/^@inkstage-overlays(?:\/|$)/u.test(specifier)) {
+        if (!(glob && extensionGlobs.get(filename) === specifier))
+          context.report({ node: source, messageId: "extension" });
+        return;
+      }
       const target = resolve(
         glob
           ? specifier.split(/[\/\\][^\/\\]*[*?\[\]{}()]/u, 1)[0]
           : specifier.split(/[?#]/u, 1)[0],
       );
+      if (
+        !extension &&
+        (within(extensionRoot, target) ||
+          (glob && within(target, extensionRoot)))
+      ) {
+        context.report({ node: source, messageId: "extension" });
+        return;
+      }
       const imported = featureOf(target);
+      if (
+        extension &&
+        (imported ||
+          within(featureRoot, target) ||
+          (glob && within(target, featureRoot)))
+      ) {
+        context.report({ node: source, messageId: "extensionFeature" });
+        return;
+      }
+      if (
+        glob &&
+        filename === path.join(webRoot, "src", "register-features.ts") &&
+        specifier === "./features/**/*.route.tsx"
+      )
+        return;
       if (imported && imported !== feature) {
         const entry = entryOf(target);
         if (feature && !glob && specifier === specifier.split(/[?#]/u, 1)[0]) {
@@ -120,8 +169,7 @@ export default {
         }
         reportBoundary(source);
       } else if (glob && !imported) {
-        const [parent] = path.relative(target, featureRoot).split(path.sep);
-        if (parent !== ".." && !path.isAbsolute(parent)) reportBoundary(source);
+        if (within(target, featureRoot)) reportBoundary(source);
       }
     }
 

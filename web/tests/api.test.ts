@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
-import { createApi } from "../src/api/client";
+import { createApi, createExtensionApi } from "../src/api/client";
 import { initializeI18n } from "../src/locales/i18n";
 
 const origin = "http://inkstage.example.test";
@@ -22,6 +22,47 @@ async function client() {
     handled,
   };
 }
+
+it("shares session cancellation, locale and feature errors with typed extension clients", async () => {
+  const path = "/api/x/sample/notes";
+  const handled = vi.fn();
+  const session = new AbortController();
+  const api = createApi(
+    await initializeI18n("zh-CN"),
+    handled,
+    origin,
+    () => session.signal,
+  );
+  const extension = createExtensionApi<{
+    [path]: {
+      get: {
+        responses: { 200: { content: { "application/json": string[] } } };
+      };
+    };
+  }>(api);
+  const params = { feature: "sample.read", reason: "unavailable" };
+  server.use(
+    http.get(origin + path, ({ request }) => {
+      expect(request.headers.get("Accept-Language")).toBe("zh-CN");
+      expect(request.credentials).toBe("include");
+      return HttpResponse.json(
+        { error: { code: "feature.locked", message: "Unavailable", params } },
+        { status: 403 },
+      );
+    }),
+  );
+  await expect(extension.GET(path)).rejects.toMatchObject({
+    status: 403,
+    code: "feature.locked",
+    message: "此功能当前不可用。",
+    params,
+  });
+  session.abort();
+  await expect(extension.GET(path)).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(handled).toHaveBeenCalledOnce();
+});
 
 it("preserves the error envelope and calls the handler once", async () => {
   server.use(

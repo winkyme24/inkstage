@@ -89,6 +89,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/extensions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Extensions */
+        get: operations["list_extensions_api_extensions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/features": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Features */
+        get: operations["list_features_api_features_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -1406,6 +1440,14 @@ export interface components {
             id: string;
         };
         AliasList: components["schemas"]["ShortText"][];
+        /** Allowed */
+        Allowed: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            state: "allowed";
+        };
         /** Anchor */
         Anchor: {
             /** After Id */
@@ -2183,6 +2225,15 @@ export interface components {
         ExportFormat: "markdown" | "bundle";
         /** @enum {string} */
         ExportScope: "project" | "node" | "entities" | "scenes";
+        /** ExtensionInfo */
+        ExtensionInfo: {
+            /** Features */
+            features: string[];
+            /** Name */
+            name: string;
+            /** Stores Project Data */
+            stores_project_data: boolean;
+        };
         /** FigureContent */
         FigureContent: {
             /** Cards */
@@ -2639,6 +2690,7 @@ export interface components {
         };
         /** @enum {string} */
         ItemState: "open" | "picked" | "dismissed" | "ignored" | "fixed" | "answered";
+        JsonValue: unknown;
         /** JustifyContent */
         JustifyContent: {
             cause_kind: components["schemas"]["CauseKind"];
@@ -2771,6 +2823,16 @@ export interface components {
         LocalCard: string;
         /** @enum {string} */
         Locale: "en" | "zh-CN";
+        /** Locked */
+        Locked: {
+            /** Reason */
+            reason: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            state: "locked";
+        };
         /** LoginInput */
         LoginInput: {
             /** Email */
@@ -4450,6 +4512,20 @@ export interface components {
              */
             updated_at: string;
         };
+        /** Trial */
+        Trial: {
+            /** Limits */
+            limits?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Remaining */
+            remaining: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            state: "trial";
+        };
         TrimmedText: string;
         /** @enum {string} */
         UndoEffectKind: "node" | "card" | "piece" | "anchor" | "gap";
@@ -4938,6 +5014,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_extensions_api_extensions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionInfo"][];
+                };
+            };
+        };
+    };
+    list_features_api_features_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: components["schemas"]["Allowed"] | components["schemas"]["Trial"] | components["schemas"]["Locked"];
+                    };
                 };
             };
         };
