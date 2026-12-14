@@ -1,9 +1,10 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import cast
 from uuid import UUID
 
 from sqlalchemy import true
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
 from app.ai.router import AiRouter
@@ -34,18 +35,25 @@ from app.services.entity_data import (
 )
 from app.services.outline import OutlineStore, outline_tree
 from app.services.project_settings import ProjectSettings
-from app.services.projects import ProjectChildRepository
+from app.services.projects import ProjectChildRepository, project_repository
 from app.services.scene_budget import budget_limit, project_budget, scene_spend
 from app.services.scene_context_data import (
+    ClosingBlock,
     ContextBlock,
     ContextBlockSize,
     ContextPreview,
+    ContextReference,
     ContextRequest,
     ContextSizePreview,
+    ReaderContextManifest,
+    SceneContext,
+    SceneContextRead,
     SceneRunTool,
     SceneTool,
+    StandardBlock,
 )
 from app.services.scene_context_limits import (
+    GROUP_LABELS,
     LIMITS,
     Excerpt,
     Neighbours,
@@ -77,7 +85,7 @@ from app.services.scene_estimate import (
     revise_quote,
     scene_pricing,
 )
-from app.services.scene_versions import SceneVersions
+from app.services.scene_versions import SceneVersions, save_scene_draft_version
 from app.services.scenes import SceneStore, check_revision
 
 OUTPUT_CAPS: dict[SceneRunTool, int] = {
@@ -86,7 +94,7 @@ OUTPUT_CAPS: dict[SceneRunTool, int] = {
     "scene_revise": 8192,
     "scene_continue": 8192,
 }
-CACHE_MARKS = {3, 4, 5, 8}
+CACHE_MARKS = frozenset({3, 4, 5, 8})
 SCENE_NOTES_LIMIT = 4000
 
 
@@ -263,7 +271,9 @@ async def scene_excerpts(
     placed: list[Scene],
     before: list[Scene],
     next_scene: Scene | None,
-    picked_ids: list[UUID],
+    picked_ids: Sequence[UUID],
+    *,
+    include_earlier: bool = True,
 ) -> tuple[list[Excerpt], list[UUID], list[Excerpt], Excerpt | None]:
     preceding = {row.id: row for row in before}
     picked: list[Scene] = []
@@ -277,6 +287,7 @@ async def scene_excerpts(
     near = [
         row
         for row in reversed(before)
+        if include_earlier
         if row.id not in picked_ids and row.chosen_version_id is not None
     ]
     candidates = near + picked + ([next_scene] if next_scene is not None else [])
@@ -331,6 +342,7 @@ async def scene_excerpts(
                 SceneVersion.id,
                 SceneVersion.scene_id,
                 SceneVersion.content,
+                SceneVersion.version_number,
                 raiseload=True,
             ),
         ),
@@ -340,7 +352,15 @@ async def scene_excerpts(
         ) is not None and row.chosen_version_id == version.id:
             text = version.content["text"]
             assert isinstance(text, str)
-            excerpts[row.id] = Excerpt(row.id, version.id, row.title, text)
+            assert row.narrative_pos is not None
+            excerpts[row.id] = Excerpt(
+                row.id,
+                version.id,
+                row.title,
+                text,
+                version.version_number,
+                row.narrative_pos,
+            )
     if any(row.id not in excerpts for row in picked):
         raise invalid_field("body.earlier_scene_ids", "scene_earlier_choice_required")
     return (
@@ -352,20 +372,37 @@ async def scene_excerpts(
 
 
 async def scene_source(
-    store: SceneStore, scene_id: UUID, request: ContextRequest
+    store: SceneStore,
+    scene_id: UUID,
+    earlier_scene_ids: Sequence[UUID],
+    *,
+    blocks: tuple[StandardBlock, ...] = tuple(StandardBlock),
 ) -> ContextSource:
     scene = await store.live.get(scene_id)
     plan = await store.plan(scene.id)
     writing = Writing.model_validate(store.project.writing, context=STORED_TEXT)
     settings = ProjectSettings.from_storage(store.project.settings)
-    rules = await ProjectChildRepository(
-        store.session, ProjectRule, store.project, ProjectRule.deleted_at.is_(None)
-    ).list(limit=None)
-
-    roots, unplaced = outline_tree(
-        await OutlineStore(store.session, store.project).list_nodes()
+    rules = (
+        await ProjectChildRepository(
+            store.session, ProjectRule, store.project, ProjectRule.deleted_at.is_(None)
+        ).list(limit=None)
+        if StandardBlock.PROJECT_RULES in blocks
+        else []
     )
-    tree = [entry for root in [*roots, *unplaced] for entry in walk(root)]
+
+    tree: list[tuple[OutlineNode, int]] = []
+    if any(
+        number in blocks
+        for number in (
+            StandardBlock.OUTLINE,
+            StandardBlock.CAST,
+            StandardBlock.SURROUNDINGS,
+        )
+    ):
+        roots, unplaced = outline_tree(
+            await OutlineStore(store.session, store.project).list_nodes()
+        )
+        tree = [entry for root in [*roots, *unplaced] for entry in walk(root)]
     nearby = outline_neighbours(tree, set(plan.outline_node_ids))
     standard_ids = list(
         dict.fromkeys(
@@ -394,13 +431,26 @@ async def scene_source(
     entities = ProjectChildRepository(
         store.session, Entity, store.project, Entity.deleted_at.is_(None)
     )
-    available = {
-        entity.id: entity
-        for entity in await entities.list(
-            limit=None, extra=(Entity.id.in_(wide_ids),) if len(wide_ids) <= 900 else ()
-        )
-        if entity.id in wide_ids
-    }
+    need_cards = StandardBlock.CAST in blocks
+    entity_ids = (
+        wide_ids
+        if need_cards
+        else [
+            identifier
+            for identifier in (plan.brief.pov_id, plan.place_id)
+            if identifier is not None and StandardBlock.SCENE in blocks
+        ]
+    )
+    available = {}
+    if entity_ids:
+        available = {
+            entity.id: entity
+            for entity in await entities.list(
+                limit=None,
+                extra=(Entity.id.in_(entity_ids),) if len(entity_ids) <= 900 else (),
+            )
+            if entity.id in entity_ids
+        }
     data = {
         identifier: (
             character_brief(entity, "writer")
@@ -410,6 +460,7 @@ async def scene_source(
             )
         )
         for identifier, entity in available.items()
+        if need_cards
     }
     referenced = {ref.id for content in data.values() for ref in references(content)}
     names = {entity.id: entity.name for entity in available.values()}
@@ -440,27 +491,39 @@ async def scene_source(
             pov=identifier == plan.brief.pov_id,
         )
         for identifier in wide_ids
-        if identifier in available
+        if identifier in data
     ]
     standard = [entry for entry in rendered if entry.identifier in standard_ids]
     pov = available.get(plan.brief.pov_id) if plan.brief.pov_id else None
     place = available.get(plan.place_id) if plan.place_id else None
 
-    placed = [row for row in await store.list_scenes() if row.narrative_pos is not None]
+    include_earlier = StandardBlock.EARLIER_TEXT in blocks
+    include_next = StandardBlock.NEXT_TEXT in blocks
+    include_plan = StandardBlock.SCENE in blocks
+    placed = (
+        [row for row in await store.list_scenes() if row.narrative_pos is not None]
+        if include_earlier or include_next or include_plan
+        else []
+    )
     position = next(
         (index for index, row in enumerate(placed) if row.id == scene_id), None
     )
     before = placed[:position] if position is not None else []
     next_scene = (
         placed[position + 1]
-        if position is not None and position + 1 < len(placed)
+        if include_next and position is not None and position + 1 < len(placed)
         else None
     )
     earlier, older_omitted, picks, next_excerpt = await scene_excerpts(
-        store, placed, before, next_scene, request.earlier_scene_ids
+        store,
+        placed,
+        before,
+        next_scene,
+        earlier_scene_ids,
+        include_earlier=include_earlier,
     )
     reveals = []
-    for row in before:
+    for row in before if include_plan else ():
         line = SceneBrief.model_validate(row.brief, context=STORED_TEXT).reveals
         if line.strip():
             reveals.append((row.id, row.title, line))
@@ -593,8 +656,8 @@ async def call_blocks(
             version = await versions.get_version(scene.id, base_id)
         else:
             assert request.draft_revision is not None
-            version = await versions.snapshot_draft(
-                scene.id, request.draft_revision, "base"
+            version = await save_scene_draft_version(
+                store, scene.id, request.draft_revision, format=request.format
             )
             base_id = version.id
         text = version.content["text"]
@@ -637,7 +700,7 @@ async def call_blocks(
 
 
 def scene_block(
-    source: ContextSource, target: int
+    source: ContextSource, target: int, *, label: bool = False
 ) -> tuple[str, list[UUID], list[ContextCut]]:
     own = source.brief.reveals
     project_line = source.writing.revealed_before
@@ -668,6 +731,7 @@ def scene_block(
                 "ALREADY REVEALED": lines,
                 "REVEALED HERE": own,
                 "AUTHOR NOTES": source.brief.notes,
+                **({"label": "P"} if label else {}),
             },
         ),
         [identifier for identifier, _, _ in kept],
@@ -712,78 +776,163 @@ def style_block(writing: Writing) -> tuple[str, list[int], list[ContextCut]]:
     )
 
 
-def build_context(
+@dataclass(frozen=True)
+class _Layout:
+    system: str = field(repr=False)
+    order: tuple[StandardBlock, ...] = tuple(StandardBlock)
+    cache_marks: frozenset[int] = frozenset()
+    closing: tuple[ClosingBlock, ...] = field(default=(), repr=False)
+    labels: bool = False
+    mark_cuts: bool = False
+
+
+@dataclass(frozen=True)
+class _PackedContext:
+    blocks: tuple[ContextBlock, ...] = field(repr=False)
+    preview: ContextSizePreview
+    trace: SceneContextManifest
+    references: dict[str, ContextReference]
+
+
+def _pack_context(
     source: ContextSource,
     size: Size,
-    tool: SceneTool,
     target: int,
-    system: Prompt,
-    prompt: Prompt,
-    calls: tuple[CallBlock, ...],
-) -> PreparedScene:
+    layout: _Layout,
+    *,
+    calls: tuple[CallBlock, ...] = (),
+    prompt_versions: tuple[int, ...] = (),
+) -> _PackedContext:
     limits = LIMITS[size]
-    style, style_lengths, style_cuts = style_block(source.writing)
-    scene, reveal_ids, reveal_cuts = scene_block(source, target)
-    project = block(
-        "PROJECT",
-        {
-            "theme": source.settings.theme,
-            "genres": source.settings.genres,
-            "genre_other": source.settings.genre_other,
-            "tags": source.settings.tags,
-            "writing_language": source.writing_language,
-        },
-    )
-    project += "\n" + block(
-        "RULES",
-        [{"text": rule.text, "applies_to": rule.applies_to} for rule in source.rules],
-    )
-    next_payload = None
+    selected = set(layout.order)
+    fixed = {0: layout.system}
+    refs: dict[str, ContextReference] = {}
+    style_lengths: list[int] = []
+    style_cuts: list[ContextCut] = []
+    reveal_ids: list[UUID] = []
+    reveal_cuts: list[ContextCut] = []
+    rules: list[UUID] = []
     next_cut: list[ContextCut] = []
     next_meta = None
-    if source.next_excerpt is not None:
-        excerpt = source.next_excerpt
-        next_text = fit_prefix(
-            excerpt.text,
-            lambda text: (
-                len(block("NEXT TEXT", {"title": excerpt.title, "text": text})) <= 1500
-            ),
+    if StandardBlock.PROJECT_RULES in selected:
+        project = block(
+            "PROJECT",
+            {
+                "theme": source.settings.theme,
+                "genres": source.settings.genres,
+                "genre_other": source.settings.genre_other,
+                "tags": source.settings.tags,
+                "writing_language": source.writing_language,
+            },
         )
-        if next_text:
-            next_payload = {"title": excerpt.title, "text": next_text}
-            next_meta = EarlierText(
-                version_id=excerpt.version_id, characters=len(next_text)
+        entries = []
+        for index, rule in enumerate(source.rules, 1):
+            entry = {"text": rule.text, "applies_to": rule.applies_to}
+            if layout.labels:
+                label = f"R{index}"
+                entry["label"] = label
+                refs[label] = ContextReference(kind="rule", id=rule.id, revision=None)
+            entries.append(entry)
+            rules.append(rule.id)
+        fixed[StandardBlock.PROJECT_RULES] = project + "\n" + block("RULES", entries)
+    if StandardBlock.STYLE in selected:
+        style, style_lengths, style_cuts = style_block(source.writing)
+        fixed[StandardBlock.STYLE] = style
+    if StandardBlock.SCENE in selected:
+        scene, reveal_ids, reveal_cuts = scene_block(
+            source, target, label=layout.labels
+        )
+        fixed[StandardBlock.SCENE] = scene
+        if layout.labels:
+            refs["P"] = ContextReference(
+                kind="scene", id=source.scene.id, revision=source.scene.revision
             )
-        if next_text != excerpt.text:
-            next_cut = [
-                ContextCut(
-                    kind="next_text",
-                    ids=[excerpt.scene_id],
-                    omitted=int(not next_text),
-                    shortened=int(bool(next_text)),
+    if StandardBlock.NEXT_TEXT in selected:
+        next_payload = None
+        if (excerpt := source.next_excerpt) is not None:
+            entry = {"title": excerpt.title}
+            if layout.labels:
+                entry["label"] = "X"
+            next_text = fit_prefix(
+                excerpt.text,
+                lambda text: len(block("NEXT TEXT", {**entry, "text": text})) <= 1500,
+            )
+            if next_text:
+                next_payload = {**entry, "text": next_text}
+                next_meta = EarlierText(
+                    version_id=excerpt.version_id, characters=len(next_text)
                 )
-            ]
-    following = block("NEXT TEXT", next_payload)
+                if layout.labels:
+                    refs["X"] = excerpt.reference()
+            if next_text != excerpt.text:
+                next_cut = [
+                    ContextCut(
+                        kind="next_text",
+                        ids=[excerpt.scene_id],
+                        omitted=int(not next_text),
+                        shortened=int(bool(next_text)),
+                    )
+                ]
+        fixed[StandardBlock.NEXT_TEXT] = block("NEXT TEXT", next_payload)
     cards = source.cards if size == "standard" else source.wide_cards
-    builders: dict[int, Callable[[int], Packed]] = {
-        5: lambda cap: earlier_block(
-            source.earlier, source.picks, limits.earlier, cap, source.older_omitted
+    nearby_labels = (
+        {
+            node.id: f"N{index}"
+            for index, node in enumerate(
+                (
+                    node
+                    for group in GROUP_LABELS
+                    for node in getattr(source.nearby, group)
+                ),
+                1,
+            )
+        }
+        if layout.labels and StandardBlock.SURROUNDINGS in selected
+        else {}
+    )
+    builders: dict[StandardBlock, Callable[[int], Packed]] = {
+        StandardBlock.EARLIER_TEXT: lambda cap: earlier_block(
+            source.earlier,
+            source.picks,
+            limits.earlier,
+            cap,
+            source.older_omitted,
+            labels=layout.labels,
+            mark_cuts=layout.mark_cuts,
         ),
-        3: lambda cap: map_block(source.tree, cap),
-        4: lambda cap: cast_block(cards, cap),
-        6: lambda cap: surroundings_block(source.nearby, cap),
+        StandardBlock.OUTLINE: lambda cap: map_block(
+            source.tree, cap, label_offset=len(nearby_labels) if layout.labels else None
+        ),
+        StandardBlock.CAST: lambda cap: cast_block(
+            cards, cap, labels=layout.labels, mark_cuts=layout.mark_cuts
+        ),
+        StandardBlock.SURROUNDINGS: lambda cap: surroundings_block(
+            source.nearby, cap, labels=nearby_labels
+        ),
     }
     caps = {
-        3: limits.outline,
-        4: limits.cast,
-        5: limits.earlier + len(source.picks) * 4000,
-        6: limits.surroundings,
+        StandardBlock.OUTLINE: limits.outline,
+        StandardBlock.CAST: limits.cast,
+        StandardBlock.EARLIER_TEXT: limits.earlier + len(source.picks) * 4000,
+        StandardBlock.SURROUNDINGS: limits.surroundings,
+    }
+    builders = {
+        number: build for number, build in builders.items() if number in selected
     }
     packed = {number: build(caps[number]) for number, build in builders.items()}
-    fixed = {0: system.text, 1: project, 2: style, 7: following, 8: scene}
+    closing = tuple(
+        ContextBlock(number, item.content, number in layout.cache_marks)
+        for number, item in enumerate(layout.closing, 9)
+    )
+    protected = tuple(
+        item
+        for item, spec in zip(closing, layout.closing, strict=True)
+        if spec.counts_toward_limit
+    )
     excess = (
         sum(map(len, fixed.values()))
         + sum(len(result.content) for result in packed.values())
+        + sum(len(item.content) for item in protected)
         - limits.total
     )
     for number, build in builders.items():
@@ -793,53 +942,156 @@ def build_context(
         # Protected entries stay even when their minimum is larger than this target.
         packed[number] = build(min(caps[number], before - excess))
         excess -= before - len(packed[number].content)
-    common = tuple(
+    standard = (ContextBlock(0, layout.system, 0 in layout.cache_marks),) + tuple(
         ContextBlock(
-            number,
+            int(number),
             fixed[number] if number in fixed else packed[number].content,
-            cache=tool != "scene_approaches" and number in CACHE_MARKS,
+            cache=number in layout.cache_marks,
         )
-        for number in range(9)
+        for number in layout.order
     )
-    available = len(source.brief.notes) <= SCENE_NOTES_LIMIT and excess <= 0
+    notes_length = len(source.brief.notes) if StandardBlock.SCENE in selected else 0
+    available = notes_length <= SCENE_NOTES_LIMIT and excess <= 0
     cuts = [
         *style_cuts,
         *(cut for number in sorted(packed) for cut in packed[number].cuts),
         *next_cut,
         *reveal_cuts,
     ]
+    outline = packed.get(StandardBlock.OUTLINE)
+    surroundings = packed.get(StandardBlock.SURROUNDINGS)
+    cast_cards = packed.get(StandardBlock.CAST)
+    earlier = packed.get(StandardBlock.EARLIER_TEXT)
     trace = SceneContextManifest(
         context_size=size,
         scene_revision=source.scene.revision,
-        outline_map=packed[3].outline_map,
-        node_revisions={node.id: node.effective_revision for node in packed[6].nodes},
-        entity_revisions=dict(packed[4].entity_revisions),
-        earlier_text=list(packed[5].earlier),
+        outline_map=outline.outline_map if outline else None,
+        node_revisions={node.id: node.effective_revision for node in surroundings.nodes}
+        if surroundings
+        else {},
+        entity_revisions=dict(cast_cards.entity_revisions) if cast_cards else {},
+        earlier_text=list(earlier.earlier) if earlier else [],
         next_text=next_meta,
         reveal_scene_ids=reveal_ids,
-        rule_ids=[rule.id for rule in source.rules],
-        style_hash=hash_text(style),
+        rule_ids=rules,
+        style_hash=hash_text(fixed[StandardBlock.STYLE])
+        if StandardBlock.STYLE in fixed
+        else None,
         style_lengths=style_lengths,
-        prompt_versions=[system.version, prompt.version],
+        prompt_versions=list(prompt_versions),
         cut_details=cuts,
     )
+    all_blocks = standard + closing
+    counted = standard + protected
+    per_call = [len(item.block.content) for item in calls]
+    if layout.closing:
+        per_call = [
+            sum(
+                len(item.content)
+                for item in layout.closing
+                if not item.counts_toward_limit
+            )
+        ]
     preview = ContextSizePreview(
         context_size=size,
-        context_digest=scene_context_digest(common, calls),
+        context_digest=scene_context_digest(all_blocks, calls),
         limit=limits.total,
         available=available,
-        common_characters=sum(len(item.content) for item in common),
+        common_characters=sum(len(item.content) for item in counted),
         common_blocks=[
             ContextBlockSize(
                 block=item.number, characters=len(item.content), cache=item.cache
             )
-            for item in common
+            for item in counted
         ],
-        per_call_characters=[len(item.block.content) for item in calls],
+        per_call_characters=per_call,
         cut_details=cuts,
-        pov_shortened=packed[4].pov_shortened,
+        pov_shortened=cast_cards.pov_shortened if cast_cards else False,
     )
-    return PreparedScene(common, calls, preview, trace)
+    for result in packed.values():
+        refs.update(result.references)
+    return _PackedContext(all_blocks, preview, trace, refs)
+
+
+def build_context(
+    source: ContextSource,
+    size: Size,
+    tool: SceneTool,
+    target: int,
+    system: Prompt,
+    prompt: Prompt,
+    calls: tuple[CallBlock, ...],
+) -> PreparedScene:
+    context = _pack_context(
+        source,
+        size,
+        target,
+        _Layout(
+            system.text,
+            cache_marks=CACHE_MARKS if tool != "scene_approaches" else frozenset(),
+        ),
+        calls=calls,
+        prompt_versions=(system.version, prompt.version),
+    )
+    return PreparedScene(context.blocks, calls, context.preview, context.trace)
+
+
+async def read_scene_context(
+    session: AsyncSession,
+    owner_id: UUID,
+    project_id: UUID,
+    scene_id: UUID,
+    request: SceneContextRead,
+) -> SceneContext:
+    """Assemble one owner-scoped scene context in the caller's read transaction.
+
+    The system text is first, followed by the requested standard and closing
+    blocks. The preview counts protected closing blocks with the common blocks
+    and reports the remaining closing characters separately.
+    """
+    project = await project_repository(session, owner_id).get(project_id)
+    source = await scene_source(
+        SceneStore(session, project),
+        scene_id,
+        request.earlier_scene_ids,
+        blocks=request.blocks,
+    )
+    size = request.context_size or source.writing.context_size
+    target = (
+        request.target_length
+        or source.brief.target_length
+        or source.writing.scene_length
+    )
+    numbers = (0, *request.blocks, *range(9, 9 + len(request.closing)))
+    marks = (
+        frozenset({numbers[request.cache_prefix_blocks]})
+        if request.cache_prefix_blocks is not None
+        else frozenset()
+    )
+    layout = _Layout(
+        request.system,
+        request.blocks,
+        marks,
+        request.closing,
+        labels=request.reference_labels,
+        mark_cuts=True,
+    )
+    result = _pack_context(source, size, target, layout)
+    if not result.preview.available:
+        previews = [
+            result.preview
+            if option == size
+            else _pack_context(source, option, target, layout).preview
+            for option in LIMITS
+        ]
+        notes_length = (
+            len(source.brief.notes) if StandardBlock.SCENE in request.blocks else 0
+        )
+        _refuse_context(size, previews, notes_length)
+    manifest = ReaderContextManifest.model_validate(
+        {**result.trace.model_dump(), "references": result.references}
+    )
+    return SceneContext(result.blocks, result.preview, manifest)
 
 
 async def prepare_context(
@@ -850,7 +1102,7 @@ async def prepare_context(
     *,
     save_draft_base: bool = False,
 ) -> tuple[ContextSource, dict[Size, PreparedScene]]:
-    source = await scene_source(store, scene_id, request)
+    source = await scene_source(store, scene_id, request.earlier_scene_ids)
     target = (
         request.target_length
         or source.brief.target_length
@@ -891,25 +1143,28 @@ def select_context(
     selected = request.context_size or source.writing.context_size
     result = prepared[selected]
     if not result.preview.available:
-        notes_length = len(source.brief.notes)
-        params: dict[str, object] = {
-            "selected_size": selected,
-            "sizes": [
-                item.preview.model_dump(mode="json") for item in prepared.values()
-            ],
-        }
-        if notes_length > SCENE_NOTES_LIMIT:
-            raise AppError(
-                "scenes.notes_too_long",
-                409,
-                {**params, "limit": SCENE_NOTES_LIMIT, "characters": notes_length},
-            )
-        raise AppError(
-            "scenes.context_too_large",
-            409,
-            params,
+        _refuse_context(
+            selected,
+            [item.preview for item in prepared.values()],
+            len(source.brief.notes),
         )
     return result
+
+
+def _refuse_context(
+    size: Size, previews: list[ContextSizePreview], notes_length: int
+) -> None:
+    params: dict[str, object] = {
+        "selected_size": size,
+        "sizes": [item.model_dump(mode="json") for item in previews],
+    }
+    if notes_length > SCENE_NOTES_LIMIT:
+        raise AppError(
+            "scenes.notes_too_long",
+            409,
+            {**params, "limit": SCENE_NOTES_LIMIT, "characters": notes_length},
+        )
+    raise AppError("scenes.context_too_large", 409, params)
 
 
 async def context_preview(
