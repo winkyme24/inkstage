@@ -166,6 +166,7 @@ async def test_adoption_retries_only_after_author_confirmation(
     requests = []
 
     def respond(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Origin"] == "http://test"
         requests.append(json.loads(request.content))
         if len(requests) == 1:
             return httpx.Response(
