@@ -703,10 +703,11 @@ def migration_fixture(program: Path) -> tuple[str, str]:
             and node.targets[0].id in {"revision", "down_revision"}
         }
         if "revision" in assignments:
-            previous[assignments["revision"]] = (assignments["down_revision"], file)
-    (head,) = set(previous) - {parent for parent, _ in previous.values()}
-    old_revision, _ = previous[head]
-    assert old_revision
+            previous[assignments["revision"]] = assignments["down_revision"]
+    (head,) = set(previous) - set(previous.values())
+    # Exercise adoption of an owner created before the local identity migration.
+    old_revision = "0023"
+    assert old_revision in previous
     build_file = program / BUILD
     version, revision = build_file.read_text(encoding="utf-8").splitlines()
     # Distinct full build IDs, with the same on-disk prefix in separate test folders.
@@ -878,18 +879,31 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             assert old_process.poll() is None and len(upgrade.browser_records()) == 1
             old_owner, _ = upgrade.first_run(owner_only=True)
             upgrade.stop(old_process, old_instance["pid"])
-            # Build a pre-0024 database after checking the separate package build.
-            with closing(sqlite3.connect(upgrade.database)) as connection, connection:
-                connection.executescript(
-                    "ALTER TABLE sessions DROP COLUMN key_hash;"
-                    "ALTER TABLE users DROP COLUMN local_installation_id;"
-                    "ALTER TABLE users DROP COLUMN local_show_adopted_password;"
-                    "ALTER TABLE users DROP COLUMN local_network_enabled;"
-                    "ALTER TABLE users DROP COLUMN local_onboarded;"
-                )
-                connection.execute(
-                    "UPDATE alembic_version SET version_num = ?", (old_revision,)
-                )
+            # Build a pre-0024 database with the packaged migrations.
+            subprocess.run(
+                [
+                    str(payload(older) / "python/python.exe"),
+                    "-I",
+                    "-B",
+                    "-c",
+                    "from pathlib import Path\n"
+                    "import sys\n"
+                    "from alembic import command\n"
+                    "from app.core.config import Settings\n"
+                    "from app.db.migrations.runner import migration_plan\n"
+                    "database = Path(sys.argv[1])\n"
+                    "settings = Settings(_env_file=None, data_dir=database.parent, "
+                    "database_url=f'sqlite+aiosqlite:///{database.as_posix()}')\n"
+                    "config = migration_plan(settings, ())[0].config\n"
+                    "command.downgrade(config, sys.argv[2])",
+                    str(upgrade.database),
+                    old_revision,
+                ],
+                env=upgrade.env,
+                check=True,
+                timeout=TIMEOUT,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
             assert row(upgrade.database, "SELECT version_num FROM alembic_version") == (
                 old_revision,
             )
