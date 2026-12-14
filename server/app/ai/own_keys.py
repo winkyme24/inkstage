@@ -1,4 +1,3 @@
-import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import cast
@@ -24,8 +23,6 @@ from app.core.errors import AppError
 from app.db.base import utc_now
 from app.db.models import Credential
 from app.services.credentials import CredentialRepository, decrypt_key
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -80,10 +77,7 @@ class OwnKeys:
     ) -> OwnCredential | Unavailable | None:
         assert isinstance(slot, OwnSlot)
         async with self.read() as session:
-            prepared = await self.prepare(session, user, slot.credential_id, model)
-        if prepared == "unreadable":
-            logger.warning("Skipping unreadable credential %s", slot.credential_id)
-        return prepared
+            return await self.prepare(session, user, slot.credential_id, model)
 
     async def prepare(
         self, session: AsyncSession, owner: UUID, credential_id: UUID, model: str

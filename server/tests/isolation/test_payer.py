@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.orm import instrumentation
 from sqlalchemy.schema import DropTable
 
+from app.ai.catalogue import Catalogue
 from app.ai.errors import OutcomeUnknown
 from app.ai.metering import (
     Attempt,
@@ -22,7 +23,7 @@ from app.ai.metering import (
     finish_action,
     pending_calls,
 )
-from app.ai.payer import ActionOutcome, CallRecord
+from app.ai.payer import ActionOutcome, CallRecord, Slot, Unavailable
 from app.ai.providers.fake import FakeAdapter
 from app.ai.router import AiRouter
 from app.ai.types import (
@@ -245,6 +246,41 @@ async def test_payer_refusal_named_credential_and_no_fallback(
     record, outcome = payer.observed
     assert isinstance(record, CallRecord) and record.error_class == "OutcomeUnknown"
     assert outcome == ActionOutcome("failed", 0, 1)
+
+
+async def test_payer_credential_availability_is_per_model(
+    app: FastAPI,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    sample: PayerSample,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ai: AiRouter = app.state.ai
+    ai.catalogue = Catalogue.model_validate(
+        {"tiers": {"text.fast": [{"provider": "anthropic", "model": "second"}]}}
+    )
+    ai.adapters = {"anthropic": FakeAdapter(ANSWER, OBSERVED)}
+    payer = sample.payer
+    requested: list[str] = []
+
+    async def credential(
+        user: UUID, slot: Slot, model: str
+    ) -> ProviderCredential | Unavailable:
+        requested.append(model)
+        if model == "sample":
+            return "unreadable"
+        return ProviderCredential(model, SAMPLE_KEY)
+
+    monkeypatch.setattr(payer, "credential", credential)
+    await login(client, (await account_factory()).email)
+    response = await client.post(
+        "/api/playground/generate", json={**BODY, "payer": payer.id}
+    )
+    assert response.status_code == 200
+    assert requested == ["sample", "second"]
+    call, _ = payer.observed
+    assert isinstance(call, CallRecord)
+    assert (call.ref, call.model, call.attempt) == ("sample-slot", "second", 1)
 
 
 @pytest.mark.parametrize("pending", [False, True])

@@ -202,7 +202,12 @@ class AiRouter:
         self, payer: Payer, owner: UUID, pair: Pair
     ) -> ProviderCredential | Unavailable | None:
         if payer is self.own_keys:
-            return await self.own_keys.current_credential(owner, pair.slot, pair.model)
+            prepared = await self.own_keys.current_credential(
+                owner, pair.slot, pair.model
+            )
+            if prepared == "unreadable":
+                logger.warning("Skipping unreadable credential %s", pair.credential_id)
+            return prepared
         try:
             credential = await payer.credential(owner, pair.slot, pair.model)
             if isinstance(credential, str):
@@ -311,7 +316,7 @@ class AiRouter:
         payer, pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
         no_room: Reasons = {}
         for pair in pairs:
-            if pair.identity in reasons:
+            if pair.credential_id in reasons:
                 continue
             prepared = await self._prepare(payer, ctx.user, pair)
             if isinstance(prepared, str):
@@ -319,6 +324,7 @@ class AiRouter:
                 continue
             if prepared is None:
                 continue
+            reasons.pop(pair.identity, None)
             payload = self._candidate_request(pair, request)
             if payload is None:
                 no_room[pair.identity] = "no_room"
@@ -420,7 +426,7 @@ class AiRouter:
                 if previous:
                     number = previous[0].attempt
         for pair in pairs:
-            if pair.identity in reasons:
+            if pair.credential_id in reasons:
                 continue
             prepared = await self._prepare(payer, ctx.user, pair)
             if isinstance(prepared, str):
@@ -428,6 +434,7 @@ class AiRouter:
                 continue
             if prepared is None:
                 continue
+            reasons.pop(pair.identity, None)
             payload = self._candidate_request(pair, request)
             if payload is None:
                 no_room[pair.identity] = "no_room"
