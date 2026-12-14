@@ -1,9 +1,8 @@
 import json
-from pathlib import Path
 
-from app.core.config import Settings
+from app.core.config import SERVER_DIR, Settings
 
-LOCALES_DIR = Path(__file__).resolve().parents[1] / "locales"
+LOCALES_DIR = SERVER_DIR / "app/locales"
 
 
 def load_messages() -> dict[str, dict[str, str]]:

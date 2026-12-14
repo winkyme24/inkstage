@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from alembic import command
@@ -13,7 +12,7 @@ from sqlalchemy import Connection
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
-from app.core.config import Settings
+from app.core.config import SERVER_DIR, Settings
 from app.db.session import make_engine
 
 if TYPE_CHECKING:
@@ -86,7 +85,7 @@ def migration_plan(
     for name, directory in sources:
         config = Config()
         config.set_main_option(
-            "script_location", str(Path(__file__).parent).replace("%", "%%")
+            "script_location", str(SERVER_DIR / "app/db/migrations").replace("%", "%%")
         )
         if directory is not None:
             # Extensions supply revisions. Use the core environment for every
