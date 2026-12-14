@@ -18,6 +18,7 @@ from app.db.session import make_session_factory
 from app.main import create_app
 from tests.accounts.conftest import SAMPLE_PASSWORD, AccountFactory
 from tests.accounts.test_auth import login
+from tests.async_wait import wait_with_active_timeout
 
 SETUP_TOKEN = "invented-current-start-token-for-tests"
 BODY = {
@@ -295,7 +296,7 @@ async def test_concurrent_setup_creates_one_admin_audit_and_session(
         original_hash = app.state.passwords.hash
 
         async def hash_after_both_checks(password: str) -> str:
-            await asyncio.wait_for(at_hash.wait(), timeout=10)
+            await wait_with_active_timeout(at_hash.wait(), 10)
             return await original_hash(password)
 
         monkeypatch.setattr(app.state.passwords, "hash", hash_after_both_checks)

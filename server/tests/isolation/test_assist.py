@@ -2,11 +2,7 @@ import asyncio
 import gc
 import inspect
 import json
-import logging
 import time
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -43,6 +39,7 @@ from app.services.credentials import CredentialRepository
 from app.services.projects import project_writer
 from app.services.scene_context_data import SCENE_RUN_TOOLS
 from tests.accounts.conftest import AccountFactory
+from tests.async_wait import active_timeout, wait_with_active_timeout
 from tests.test_identities import login
 
 PREFIX = "/api/projects/{project_id}/assist/runs"
@@ -151,52 +148,13 @@ async def enqueue(client: AsyncClient, project_id: UUID, **values: object) -> di
     return run
 
 
-@dataclass
-class _PollBudget:
-    sleep_lag: float = 0.0
-
-    async def expire(self, cancellation: asyncio.Timeout, seconds: float) -> None:
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + seconds
-        while (remaining := deadline - loop.time()) > 0:
-            started = loop.time()
-            interval = min(remaining, 0.1)
-            await asyncio.sleep(interval)
-            lag = max(0.0, loop.time() - started - interval)
-            self.sleep_lag += lag
-            deadline += lag
-        # Only arm cancellation after a heartbeat can account for any loop pause.
-        cancellation.reschedule(loop.time())
-
-
-@asynccontextmanager
-async def run_poll_deadline(seconds: float = 60) -> AsyncIterator[None]:
-    budget = _PollBudget()
-    try:
-        async with asyncio.timeout(None) as timeout:
-            timer = asyncio.create_task(budget.expire(timeout, seconds))
-            try:
-                yield
-            finally:
-                timer.cancel()
-                await asyncio.gather(timer, return_exceptions=True)
-    except TimeoutError as exc:
-        exc.add_note(f"Excluded event loop sleep lag: {budget.sleep_lag:.3f}s")
-        raise
-    finally:
-        if budget.sleep_lag >= 0.1:
-            logging.getLogger(__name__).warning(
-                "Run poll excluded %.3fs of event loop sleep lag", budget.sleep_lag
-            )
-
-
 async def terminal(client: AsyncClient, path: str, *, seconds: float = 60) -> dict:
     loop = asyncio.get_running_loop()
     last_reply_at = loop.time()
     polls = 0
     last_status = None
     try:
-        async with run_poll_deadline(seconds):
+        async with active_timeout(seconds):
             while True:
                 reply = await client.get(path)
                 assert reply.status_code == 200, reply.text
@@ -238,7 +196,7 @@ async def test_poll_budget_excludes_sleep_lag(caplog: pytest.LogCaptureFixture) 
 async def test_poll_budget_times_out_while_waiting_for_a_reply() -> None:
     async with asyncio.timeout(2):
         with pytest.raises(TimeoutError, match="Excluded event loop sleep lag"):
-            async with run_poll_deadline(0.05):
+            async with active_timeout(0.05):
                 await asyncio.Event().wait()
 
 
@@ -370,11 +328,11 @@ async def test_finish_waits_for_project_before_locking_run(app, configured):
                 task = tasks.create_task(
                     service.finish(owner, project_id, run_id, "failed")
                 )
-                async with asyncio.timeout(10):
+                async with active_timeout(10):
                     await finishing.wait()
                 assert not task.done()
                 # The held project transaction can still lock its run immediately.
-                async with asyncio.timeout(3):
+                async with active_timeout(3):
                     locked = await project_runs(session, owner, project_id).get(
                         run_id, for_update=True
                     )
@@ -611,7 +569,7 @@ async def test_cancel_and_limit_between_projects(
     fake.check_pool = True
     fake.release.clear()
     first_run = await enqueue(client, first)
-    await asyncio.wait_for(fake.started.wait(), timeout=10)
+    await wait_with_active_timeout(fake.started.wait(), 10)
     path = f"{PREFIX.format(project_id=first)}/{first_run['id']}"
     running = (await client.get(path)).json()
     assert (running["status"], running["step"]) == ("running", "generate")
@@ -1002,7 +960,7 @@ async def test_shutdown_interrupts_run_and_action(configured, client):
     owner, project_id, fake, ai = configured
     fake.release.clear()
     run = await enqueue(client, project_id)
-    async with asyncio.timeout(10):
+    async with active_timeout(10):
         await fake.started.wait()
     await fake.app.state.runner.shutdown()
     detail = await terminal(

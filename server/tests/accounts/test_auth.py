@@ -15,6 +15,7 @@ from app.db.base import utc_now
 from app.db.models.accounts import LoginSession, Status, User
 from app.db.session import make_session_factory
 from app.services.accounts import reset_password, set_role, set_status
+from tests.async_wait import active_timeout
 
 from .conftest import SAMPLE_PASSWORD, AccountFactory
 
@@ -435,7 +436,7 @@ async def test_different_emails_verify_concurrently(
         return False
 
     monkeypatch.setattr(app.state.passwords, "verify", verify)
-    async with asyncio.timeout(5):
+    async with active_timeout(5):
         await asyncio.gather(
             *(
                 client.post(
@@ -469,7 +470,7 @@ async def test_simultaneous_sign_ins_create_independent_sessions(
 
     monkeypatch.setattr(app.state.passwords, "verify", verify_together)
     data = {"email": user.email, "password": SAMPLE_PASSWORD}
-    async with asyncio.timeout(15):
+    async with active_timeout(15):
         first, second = await asyncio.gather(
             client.post("/api/auth/login", json=data),
             client.post("/api/auth/login", json=data),
@@ -519,7 +520,7 @@ async def test_same_email_concurrent_attempts_stop_at_cap(
             for _ in range(maximum)
         ]
         try:
-            async with asyncio.timeout(5):
+            async with active_timeout(5):
                 await at_cap.wait()
                 refused = await asyncio.gather(
                     *(client.post("/api/auth/login", json=data) for _ in range(2))

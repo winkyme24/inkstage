@@ -52,6 +52,7 @@ from app.db.session import make_session_factory
 from app.main import create_app
 from app.services.credentials import CredentialRepository
 from tests.accounts.conftest import AccountFactory
+from tests.async_wait import active_timeout
 from tests.test_identities import login
 
 SAMPLE = TextRequest(
@@ -642,7 +643,7 @@ async def test_sqlite_immediate_writer_serializes_before_read(
             assert current.status == "failed"
             await repo.update(row.id, status="succeeded")
 
-    async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+    async with active_timeout(5), asyncio.TaskGroup() as group:
         group.create_task(write_first())
         group.create_task(write_second())
         await contender_started.wait()

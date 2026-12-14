@@ -28,6 +28,7 @@ from app.services.projects import ProjectChildRepository, project_writer
 from app.services.scene_data import ScenePlan, VersionText
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
+from tests.async_wait import active_timeout, wait_with_active_timeout
 from tests.isolation.test_isolation import create_project
 from tests.isolation.test_manuscript_reader import document, paragraph
 from tests.test_identities import download as ticketed_download
@@ -205,7 +206,7 @@ async def test_reader_process_is_reused_across_formats_then_reaped(
     assert first["scenes"][0]["characters"] == len("First sample")
     assert second["scenes"][0]["characters"] == len("Second sample")
     assert len(children) == 1
-    await asyncio.wait_for(children[0].wait(), timeout=10)
+    await wait_with_active_timeout(children[0].wait(), 10)
 
     monkeypatch.setattr(worker, "IDLE_SECONDS", 60)
     await post_preview(
@@ -265,11 +266,11 @@ async def test_disconnect_reaps_the_worker_and_releases_the_only_reader_slot(
                 leaving.post(f"{path}/preview", files=files("Sample"))
             )
             try:
-                await asyncio.wait_for(starting.wait(), timeout=10)
+                await wait_with_active_timeout(starting.wait(), 10)
                 assert app.state.manuscript_slots.locked()
                 assert (await client.get("/api/health")).status_code == 200
                 gone.set()
-                response = await asyncio.wait_for(request, timeout=5)
+                response = await wait_with_active_timeout(request, 5)
                 assert response.status_code == 499, response.text
             finally:
                 if not request.done():
@@ -1347,7 +1348,7 @@ async def test_stalled_uploads_leave_processing_slots_free(
             for started in ready
         ]
         try:
-            async with asyncio.timeout(8):
+            async with active_timeout(8):
                 await asyncio.gather(*(started.wait() for started in ready))
                 assert not app.state.manuscript_slots.locked()
                 assert (await post_preview(client, path, "Working sample"))[
@@ -1419,7 +1420,7 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
     if trace:
         tracemalloc.start()
     try:
-        await asyncio.wait_for(save_started[phase].wait(), timeout=30)
+        await wait_with_active_timeout(save_started[phase].wait(), 30)
         started = perf_counter()
         preview = await post_preview(client, path, payload, **options)
         preview_time = perf_counter() - started
@@ -1427,7 +1428,7 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
         if trace:
             tracemalloc.reset_peak()
         phase = "confirm"
-        await asyncio.wait_for(save_started[phase].wait(), timeout=30)
+        await wait_with_active_timeout(save_started[phase].wait(), 30)
         started = perf_counter()
         confirmed = await client.post(
             path, files=files(payload, token=preview["token"], **options)
@@ -1437,7 +1438,7 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
         assert confirmed.status_code == 201, confirmed.text
         assert len(confirmed.json()["scene_ids"]) == 100
         phase = "remove"
-        await asyncio.wait_for(save_started[phase].wait(), timeout=30)
+        await wait_with_active_timeout(save_started[phase].wait(), 30)
         started = perf_counter()
         removed = await client.delete(f"{path}/{confirmed.json()['import_id']}")
         remove_time = perf_counter() - started

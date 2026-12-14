@@ -23,6 +23,7 @@ from app.db.models import User
 from app.db.session import SessionDependency, make_session_factory, write_session
 from app.services.projects import project_repository
 from tests.accounts.conftest import AccountFactory
+from tests.async_wait import active_timeout
 from tests.isolation.test_adoption import item_path, make_node, proposal
 from tests.isolation.test_assist import ADOPTIONS, BODY, PREFIX, enqueue, terminal
 from tests.isolation.test_assist import configured as configured
@@ -379,7 +380,7 @@ async def test_nested_request_and_factory_writes_fail_without_waiting(
 ) -> None:
     request = Request({"type": "http", "app": app})
     writer = app.state.write_session_factory
-    async with asyncio.timeout(2), write_session(request):
+    async with active_timeout(2), write_session(request):
         with pytest.raises(RuntimeError, match="already open in this request"):
             async with write_session(request):
                 pytest.fail("nested request write opened")
@@ -456,7 +457,7 @@ async def test_metering_waits_for_write_lock_without_repeating_provider(
         if args[2] == "BEGIN IMMEDIATE":
             waiting.set()
 
-    async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+    async with active_timeout(10), asyncio.TaskGroup() as tasks:
         pending = tasks.create_task(
             client.post(
                 "/api/playground/generate",
@@ -542,7 +543,7 @@ async def test_paid_run_is_saved_during_orderly_shutdown(
 
     run = await enqueue(client, project)
     path = f"{PREFIX.format(project_id=project)}/{run['id']}"
-    async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+    async with active_timeout(10), asyncio.TaskGroup() as tasks:
         await provider.started.wait()
         async with make_session_factory(engine, immediate=True).begin() as holder:
             await project_repository(holder, owner).update(project, name="Held edit")

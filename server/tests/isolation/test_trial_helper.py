@@ -10,6 +10,7 @@ from httpx import AsyncClient
 
 from app.ai.router import AiRouter
 from scripts import trial
+from tests.async_wait import wait_with_active_timeout
 from tests.isolation.test_assist import Script
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_enrich_cast import GAP, figure
@@ -215,7 +216,7 @@ async def test_interrupt_cancels_active_run(
     helper.summary = trial.Summary(tmp_path / "output")
     task = asyncio.create_task(helper.run(str(project_id), "enrich_cast", {}, {}))
     try:
-        await asyncio.wait_for(fake.started.wait(), timeout=10)
+        await wait_with_active_timeout(fake.started.wait(), 10)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task

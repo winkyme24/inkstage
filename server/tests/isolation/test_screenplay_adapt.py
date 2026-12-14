@@ -10,6 +10,7 @@ from app.core.config import SERVER_DIR
 from app.services.output_data import LayoutMark, ScreenplayLayoutSettings
 from app.services.output_layouts import OutputLayouts
 from app.services.screenplay_reader import read_screenplay
+from tests.async_wait import wait_with_active_timeout
 from tests.isolation.test_assist import PREFIX, terminal
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_assist import project as create_project
@@ -903,7 +904,7 @@ async def test_ten_scenes_are_dispatched_in_selection_order(app, client, configu
     # Observe completion without running a cost query for every poll of this batch.
     task = app.state.runner._tasks.get(UUID(run.rsplit("/", 1)[1]))
     if task is not None:
-        await asyncio.wait_for(asyncio.shield(task), timeout=30)
+        await wait_with_active_timeout(asyncio.shield(task), 30)
     completed = await send(client, "GET", run)
     assert (
         completed["status"] == "succeeded" and completed["anchor"]["scene_ids"] == ids

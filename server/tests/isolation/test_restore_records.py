@@ -13,6 +13,7 @@ from app.api import projects
 from app.db.models import Entity, Idea, Project, ProjectRule
 from app.services.assist.runs import AssistService, RunCreate, create_run
 from tests.accounts.conftest import AccountFactory
+from tests.async_wait import wait_with_active_timeout
 from tests.test_identities import login
 
 from .test_adoption import item_path, make_node, outline_url
@@ -219,14 +220,14 @@ async def test_project_restore_does_not_revive_a_pending_assist_run(
     monkeypatch.setattr(AssistService, "finish", observe_finish)
     fake.release.clear()
     run = await enqueue(client, project_id)
-    await asyncio.wait_for(fake.started.wait(), timeout=10)
-    async with ai.meter.write.begin() as session:
-        queued = await create_run(
-            session, owner, project_id, RunCreate.model_validate(BODY)
-        )
-    project_path = f"/api/projects/{project_id}"
-    run_path = f"{PREFIX.format(project_id=project_id)}/{run['id']}"
     try:
+        await wait_with_active_timeout(fake.started.wait(), 10)
+        async with ai.meter.write.begin() as session:
+            queued = await create_run(
+                session, owner, project_id, RunCreate.model_validate(BODY)
+            )
+        project_path = f"/api/projects/{project_id}"
+        run_path = f"{PREFIX.format(project_id=project_id)}/{run['id']}"
         if failed_delete:
             response = await client.delete(project_path)
             assert response.status_code == 500, response.text
@@ -235,11 +236,11 @@ async def test_project_restore_does_not_revive_a_pending_assist_run(
             await delete(client, project_path)
             assert (await client.get(run_path)).status_code == 404
             # The fake provider is still blocked, so this requires actual cancellation.
-            await asyncio.wait_for(finished.wait(), timeout=10)
+            await wait_with_active_timeout(finished.wait(), 10)
             await restore(client, project_path)
     finally:
         fake.release.set()
-    await asyncio.wait_for(finished.wait(), timeout=10)
+    await wait_with_active_timeout(finished.wait(), 10)
     reply = await client.get(run_path)
     assert reply.status_code == 200
     if failed_delete:
