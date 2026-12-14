@@ -338,10 +338,12 @@ async def monthly_cost_totals(
     credentials: dict[UUID, CostTotals] = {}
     models: dict[tuple[str, str], CostTotals] = {}
     for (credential, provider, model), subtotal in groups.items():
-        assert isinstance(credential, UUID)
         assert isinstance(provider, str) and isinstance(model, str)
         total += subtotal
-        credentials[credential] = credentials.get(credential, CostTotals()) + subtotal
+        if isinstance(credential, UUID):
+            credentials[credential] = (
+                credentials.get(credential, CostTotals()) + subtotal
+            )
         key = (provider, model)
         models[key] = models.get(key, CostTotals()) + subtotal
 

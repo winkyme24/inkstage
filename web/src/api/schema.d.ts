@@ -330,6 +330,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/payers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Payers */
+        get: operations["list_payers_api_payers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/playground/generate": {
         parameters: {
             query?: never;
@@ -3395,6 +3412,15 @@ export interface components {
             /** New Password */
             new_password?: string | null;
         };
+        /** PayerInfo */
+        PayerInfo: {
+            /** Id */
+            id: string;
+            /** Reserves */
+            reserves: boolean;
+            /** Unit */
+            unit: string;
+        };
         /** @enum {string} */
         PendingCallStatus: "pending" | "unresolved";
         /** PendingUsageCall */
@@ -3482,6 +3508,8 @@ export interface components {
             messages?: components["schemas"]["Message"][] | null;
             /** Model */
             model?: string | null;
+            /** Payer */
+            payer?: string | null;
             /** Prompt */
             prompt?: string | null;
             /**
@@ -3707,6 +3735,8 @@ export interface components {
                 [key: string]: unknown;
             };
             options?: components["schemas"]["RunOptions"];
+            /** Payer */
+            payer?: string | null;
             scene_submission?: components["schemas"]["SceneSubmission"] | null;
             /** Session Id */
             session_id?: string | null;
@@ -5553,6 +5583,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OutputInfo"][];
+                };
+            };
+        };
+    };
+    list_payers_api_payers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayerInfo"][];
                 };
             };
         };

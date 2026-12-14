@@ -151,6 +151,7 @@ HISTORY_REGISTRY: dict[type[OwnedMixin], HistoryResource] = {
 
 ROUTE_ALLOW_LIST = {
     ("GET", "/api/extensions"): "Installed extensions and their feature names only.",
+    ("GET", "/api/payers"): "Available payer identifiers and units without owned rows.",
     ("GET", "/api/features"): "Feature states for the signed-in account only.",
     ("GET", "/api/health"): "Platform and database health only.",
     ("GET", "/api/meta"): "Public configuration only.",

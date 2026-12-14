@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.payer import Payer
 from app.core.app_error import AppError
 from app.core.identity import Identity
 from app.db.models import User
@@ -49,6 +50,9 @@ class SampleExtension:
 
     def identity(self) -> Identity | None:
         return None
+
+    def payers(self) -> Sequence[Payer]:
+        return ()
 
     async def startup(self, core: Core) -> None:
         pass

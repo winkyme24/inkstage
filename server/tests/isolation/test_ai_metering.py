@@ -522,7 +522,7 @@ async def test_cap_uses_utc_completion_month(
     credential_id = await add_credential(client, cap="0.000000004")
     cutoff = datetime(2026, 12, 1, tzinfo=UTC)
     local = datetime(2026, 12, 1, 8, tzinfo=timezone(timedelta(hours=8)))
-    monkeypatch.setattr("app.ai.router.utc_now", lambda: local)
+    monkeypatch.setattr("app.ai.own_keys.utc_now", lambda: local)
     monkeypatch.setattr("app.ai.metering.utc_now", lambda: cutoff)
     async with fake.meter.write.begin() as session:
         row = await actions(session, owner.id).create(
@@ -834,7 +834,7 @@ async def test_skip_unreadable_credential(
     path = "/api/me/credentials"
     first = await add_credential(client)
     new_keyring = master_keyring(generate_master_key())
-    app.state.keyring = fake.keyring = new_keyring
+    app.state.keyring = fake.own_keys.keyring = new_keyring
     fake.adapters = {
         "anthropic": FakeAdapter(error=InvalidRequest),
         "openai": FakeAdapter("fallback", OBSERVED),

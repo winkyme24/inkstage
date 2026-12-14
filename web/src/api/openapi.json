@@ -6534,6 +6534,29 @@
         "title": "PasswordChange",
         "type": "object"
       },
+      "PayerInfo": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reserves": {
+            "title": "Reserves",
+            "type": "boolean"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "unit",
+          "reserves"
+        ],
+        "title": "PayerInfo",
+        "type": "object"
+      },
       "PendingCallStatus": {
         "enum": [
           "pending",
@@ -6789,6 +6812,18 @@
               }
             ],
             "title": "Model"
+          },
+          "payer": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payer"
           },
           "prompt": {
             "anyOf": [
@@ -7521,6 +7556,18 @@
           },
           "options": {
             "$ref": "#/components/schemas/RunOptions"
+          },
+          "payer": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payer"
           },
           "scene_submission": {
             "anyOf": [
@@ -12120,6 +12167,31 @@
           }
         },
         "summary": "List Outputs"
+      }
+    },
+    "/api/payers": {
+      "get": {
+        "operationId": "list_payers_api_payers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PayerInfo"
+                  },
+                  "title": "Response List Payers Api Payers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Payers",
+        "tags": [
+          "models"
+        ]
       }
     },
     "/api/playground/generate": {

@@ -10,6 +10,7 @@ from starlette.responses import StreamingResponse
 from starlette.types import Send
 
 from app.ai.metering import MeteredResult, usd
+from app.ai.payer import OWN_KEYS
 from app.ai.router import AiRouter, ExplicitModel
 from app.ai.types import (
     CallContext,
@@ -41,6 +42,7 @@ class PlaygroundInput(BaseModel):
     messages: list[Message] | None = Field(default=None, min_length=1)
     max_tokens: int = Field(gt=0, le=2**31 - 1, strict=True)
     stream: bool = False
+    payer: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def validate_choice(self) -> "PlaygroundInput":
@@ -115,9 +117,10 @@ async def events_for(
     text: TextRequest,
     explicit: ExplicitModel | None,
     request: Request,
+    payer: str | None = None,
 ) -> AsyncGenerator[str, None]:
     try:
-        async with api.meter.open_action(user_id, "playground") as action:
+        async with api.meter.open_action(user_id, "playground", payer=payer) as action:
             stream = api.stream_text(
                 CallContext(user_id, action.id),
                 Capability.TEXT,
@@ -154,15 +157,19 @@ async def generate(
     api: AiRouter = request.app.state.ai
     explicit = None
     if data.credential_id is not None and data.model is not None:
+        if data.payer not in (None, OWN_KEYS):
+            raise AppError("ai.payer_named_credential", 422)
         row = await CredentialRepository(session, user.id).get(data.credential_id)
         explicit = ExplicitModel(row.id, data.model)
     tier: Tier = data.tier or "fast"
     text = data.text_request()
     if data.stream:
-        return PlaygroundStream(events_for(api, user.id, tier, text, explicit, request))
+        return PlaygroundStream(
+            events_for(api, user.id, tier, text, explicit, request, data.payer)
+        )
     # The identity and credential reads are finished before provider I/O.
     await session.commit()
-    async with api.meter.open_action(user.id, "playground") as action:
+    async with api.meter.open_action(user.id, "playground", payer=data.payer) as action:
         result = await api.generate_text(
             CallContext(user.id, action.id),
             Capability.TEXT,
