@@ -2,12 +2,12 @@ import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from app.ai.types import Tier
+from app.core.config import SERVER_DIR
 from app.core.errors import AppError
 from app.core.user_text import UserText
 from app.services.assist.arrange import ArrangeOutput, Ordering
@@ -367,7 +367,7 @@ TOOLS = {
         requires_surprise=True,
     ),
 }
-PROMPTS = Path(__file__).resolve().parents[2] / "prompts"
+PROMPTS = SERVER_DIR / "app/prompts"
 ITEM_STATES = {
     "answer": {"open", "dismissed"},
     "option": {"open", "picked", "dismissed"},

@@ -4,7 +4,9 @@ from typing import Literal, Self
 from pydantic import Field, HttpUrl, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-SERVER_DIR = Path(__file__).resolve().parents[2]
+_MODULE_ROOT = Path(__file__).resolve().parents[2]
+# In the portable package, modules are imported from a ZIP beside the resources.
+SERVER_DIR = _MODULE_ROOT.parent if _MODULE_ROOT.is_file() else _MODULE_ROOT
 type Locale = Literal["en", "zh-CN"]
 
 
