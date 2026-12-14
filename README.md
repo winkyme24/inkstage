@@ -87,7 +87,7 @@ The interface is in English and Simplified Chinese, independent of the language 
 
 **This repository is the personal edition.** It is released under the AGPL, and nothing in its code is locked behind a payment.
 
-**An official web edition is planned**, for writers who would rather not install anything or manage a model key. It will contain the writing features of the personal edition, and add what the personal edition does not have: accounts and teams, review of your text by several AI reviewers, automatic checking of a story against its own facts, an AI crew that acts scenes out, learning your style, translation, advanced screenplay work, and storyboard, images, comics, audio and video. Those are built outside this repository and are not open source. A project file moves between the two editions in both directions.
+**An official web edition is planned**, for writers who would rather not install anything or manage a model key. It will contain the writing features of the personal edition, and add what the personal edition does not have: accounts and teams, review of your text by several AI reviewers, automatic checking of a story against its own facts, an AI crew that acts scenes out, learning your style, translation, advanced screenplay work, and storyboard, images, comics, audio and video. Those are built outside this repository and are not open source. A project file moves between the two editions in both directions. The same additions are also planned under a commercial licence, for an organisation that wants to run them on its own server.
 
 The personal edition will mention the web edition on one page and nowhere else. It will not show disabled buttons or interrupt your writing.
 
