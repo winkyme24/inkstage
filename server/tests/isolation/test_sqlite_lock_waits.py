@@ -226,7 +226,9 @@ async def test_lock_wait_expires_with_localized_error_and_clean_retry(
     if engine.dialect.name != "sqlite":
         pytest.skip("SQLite write contention")
     owner, project, _, _ = configured
-    assert (await client.patch("/api/me", json={"locale": "zh-CN"})).status_code == 200
+    assert (
+        await client.put("/api/local/settings/locale", json={"locale": "zh-CN"})
+    ).status_code == 204
     monkeypatch.setattr(database, "SQLITE_BUSY_MS", 80)
     monkeypatch.setattr(database, "SQLITE_REQUEST_SECONDS", 0.25)
     factory = (

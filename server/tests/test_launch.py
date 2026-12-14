@@ -735,9 +735,10 @@ def test_simultaneous_starts_setup_and_restart(
             base_url=public, headers={"Origin": public}, trust_env=False
         ) as client:
             assert client.get("/api/meta").json()["network_password"] is False
-            assert client.get("/docs").status_code == 404
-            assert client.get("/redoc").status_code == 404
-            assert client.get("/openapi.json").status_code == 200
+            canonical = {"Host": f"localhost:{port}"}
+            assert client.get("/docs", headers=canonical).status_code == 404
+            assert client.get("/redoc", headers=canonical).status_code == 404
+            assert client.get("/openapi.json", headers=canonical).status_code == 200
             alias = client.get("/")
             assert alias.status_code == 307
             assert alias.headers["location"] == f"http://localhost:{port}/"

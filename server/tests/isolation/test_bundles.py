@@ -342,7 +342,9 @@ async def test_subset_scopes_drop_external_references_and_localize_markdown(
     assert "Fixed · Pinned" in md and "## Unplaced" in md
     assert "Sample outside faction" in md and "[Missing]" in md
     assert "DELETED PLACE MARKER" not in md
-    assert (await client.patch("/api/me", json={"locale": "zh-CN"})).status_code == 200
+    assert (
+        await client.put("/api/local/settings/locale", json={"locale": "zh-CN"})
+    ).status_code == 204
     localized = (
         await download(client, project, "markdown", scope="node", node_id=root["id"])
     ).text

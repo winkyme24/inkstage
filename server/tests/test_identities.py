@@ -12,6 +12,8 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import CurrentUser
+from app.core.config import Locale
 from app.core.errors import AppError
 from app.core.identity import Identity
 from app.core.security import token_digest
@@ -27,6 +29,10 @@ _COOKIE = "inkstage_test_session"
 
 class _SessionInput(BaseModel):
     email: str
+
+
+class _LocaleInput(BaseModel):
+    locale: Locale
 
 
 class IsolationIdentity:
@@ -70,6 +76,14 @@ class IsolationIdentity:
             )
             response.set_cookie(_COOKIE, token, httponly=True, samesite="strict")
             return {"id": str(user.id)}
+
+        @router.put("/api/local/settings/locale", status_code=204)
+        async def change_locale(
+            payload: _LocaleInput, user: CurrentUser, writer: WriteSession
+        ) -> None:
+            row = await writer.get(User, user.id)
+            assert row is not None
+            row.locale = payload.locale
 
         return [router]
 

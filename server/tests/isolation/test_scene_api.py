@@ -271,7 +271,13 @@ async def test_assembly_report_and_markdown_include_all_four_cases(
     assert "Unplaced book text" in subset.text
     assert "Unfinished book text" not in subset.text
 
-    await send(client, "PATCH", "/api/me", json={"locale": "zh-CN"})
+    await send(
+        client,
+        "PUT",
+        "/api/local/settings/locale",
+        status=204,
+        json={"locale": "zh-CN"},
+    )
     chinese = await client.get(export, params={"format": "markdown"})
     assert chinese.status_code == 200
     assert "还没选定" in chinese.text

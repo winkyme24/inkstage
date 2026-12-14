@@ -30,7 +30,7 @@ from tests.isolation.test_enrich_cast import GAP, figure
 from tests.isolation.test_enrich_cast import run_tool as run_figure
 from tests.isolation.test_import_outline import import_result, marker
 from tests.isolation.test_outline_assist_tools import options, run_tool
-from tests.test_identities import login
+from tests.test_identities import download, login
 
 ADOPTING_TOOLS = (
     "arrange",
@@ -567,8 +567,8 @@ async def test_bundle_round_trip_leaves_adoption_history_out(
     )
     assert response.status_code == 201, response.text
     adopted = response.json()
-    exported = await client.get(
-        f"/api/projects/{project_id}/export", params={"format": "bundle"}
+    exported = await download(
+        client, f"/api/projects/{project_id}/export", {"format": "bundle"}
     )
     assert exported.status_code == 200, exported.text
     assert adopted["adoption"]["id"] not in exported.text

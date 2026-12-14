@@ -249,7 +249,7 @@ def assert_route_coverage(app: FastAPI) -> None:
             (method, path)
             for method, path in exempt
             if not path.startswith("/api/local/")
-        } | {("POST", "/api/local/test-session")}
+        } | {("POST", "/api/local/test-session"), ("PUT", "/api/local/settings/locale")}
     assert not covered & exempt, "Isolation-covered routes must not be exempt"
     uncovered = actual - covered - exempt
     assert not uncovered, f"Uncovered routes: {sorted(uncovered)}"

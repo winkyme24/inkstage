@@ -233,7 +233,13 @@ async def test_budget_confirmation_is_fresh_explicit_and_single_use(
     _, project, _, _ = configured
     scene = await make_scene(client, project)
     await set_budget(client, project, "0")
-    await send(client, "PATCH", "/api/me", json={"locale": "zh-CN"})
+    await send(
+        client,
+        "PUT",
+        "/api/local/settings/locale",
+        status=204,
+        json={"locale": "zh-CN"},
+    )
     fake = setup(app, configured, [Shot("A bell rang.")])
     url = PREFIX.format(project_id=project)
     original = run_body(scene["id"])
