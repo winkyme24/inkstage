@@ -70,7 +70,9 @@ A local web server with no sign-in is reachable by more than its user. The desig
 | Who | How | Stopped by |
 | --- | --- | --- |
 | Another machine on the network | connects to the port | the server listens on loopback only |
-| A web page open in the same browser | sends requests to `127.0.0.1` | no session without the launcher's token; `SameSite=Strict` cookie; origin and fetch-metadata checks on every request that changes anything |
+| A web page from another site, open in the same browser | sends requests to `127.0.0.1` | no session without the launcher's token; `SameSite=Strict` cookie; on `/api`, the origin check on every request that changes anything and the fetch-metadata check on all of them; no CORS headers, so it cannot read an answer |
+| A page served from **another port of this machine** | the browser treats it as the same site, so `SameSite` does not hold it back and the fetch-metadata check does not see it as foreign | changes: the `Origin` check compares scheme, host **and port**. Reads: no CORS headers, and the session key below, which such a page cannot obtain |
+| A service on another port of this machine that the owner's browser visits | cookies are not separated by port: the browser sends it Inkstage's cookie | the cookie alone opens nothing: every `/api` request must also carry the **session key**, which the browser keeps per origin, port included, and never sends on its own (2.3) |
 | A web page using DNS rebinding | makes its own name resolve to `127.0.0.1` | the `Host` header must be one of the server's own names |
 | Another program or another OS user on the machine | calls the API directly | no session without the token, which is held by the launcher and written only to a file readable by the owner's OS account |
 | Someone else sitting at the computer | opens the app | optional start password (2.4) |
@@ -81,14 +83,19 @@ Not defended, and said so in the guide: a program already running as the owner's
 
 1. The launcher starts the server bound to loopback and creates a **one-time token**: random, single use, short-lived, kept in memory.
 2. It opens the browser at the app with the token in the URL **fragment**, which is never sent to a server and never logged. The page removes it from the address bar, as the setup page does today.
-3. The page posts the token to `POST /api/local/session`. The server compares it in constant time, consumes it, and sets the session cookie: `HttpOnly`, `SameSite=Strict`, long-lived, backed by a row in `sessions` as today.
+3. The page posts the token to `POST /api/local/session`. The server compares it in constant time, consumes it, and answers with two things for one row in `sessions`: the session cookie (`HttpOnly`, `SameSite=Strict`, long-lived, its name carrying an identifier of this installation so that two instances, or another local application, do not overwrite each other's cookie), and a **session key** in the response body. The page keeps the key in the browser's storage for its own origin and sends it in a request header on every `/api` call. The server stores only a hash of each.
 4. Later visits in that browser need nothing. A browser without the cookie gets a page that says to open Inkstage from its shortcut; starting the shortcut again asks the running server for a new token over the launcher's existing local channel.
 
 Every request, token or not:
 
 - **Host check.** The `Host` header must be `127.0.0.1`, `localhost` or `[::1]` with the server's port, or the configured public host. Anything else is refused before routing.
-- **Origin check.** A request with a method other than `GET`, `HEAD`, `OPTIONS` must carry an allowed `Origin`. Today a missing `Origin` passes; in this mode it does not. A request whose `Sec-Fetch-Site` says `cross-site` is refused whatever its method.
-- No CORS headers are ever sent.
+- **Origin check.** A request with a method other than `GET`, `HEAD`, `OPTIONS` must carry an `Origin` equal to the server's own in scheme, host and port. Today a missing `Origin` passes; in this mode it does not.
+- **Fetch-metadata check, on `/api` only.** A request under `/api` whose `Sec-Fetch-Site` says `cross-site` is refused whatever its method. It is not applied to the pages and static files: following a link or a bookmark from another site to Inkstage is a cross-site top-level navigation and must work, and those files hold nothing of the owner's. A request without the header (an older browser) is judged by the other checks.
+- **Session key.** Every `/api` request except the token exchange and the start-password step must carry the session key that belongs to its cookie. Either one without the other is refused as not signed in.
+- **No CORS headers are ever sent**, so a page of any other origin, another local port included, cannot read an answer.
+- **`GET`, `HEAD` and `OPTIONS` change nothing.** This is what lets them pass without an `Origin`. A test walks the route table and fails on a safe-method route that writes, other than the session's last-seen time.
+
+**Why a key beside the cookie.** A browser scopes cookies and "same site" by host, not by port. Another program serving pages on `127.0.0.1` is therefore same-site to Inkstage, and receives Inkstage's cookie when the owner's browser visits it. Browser storage is scoped by origin, port included, and is never sent by the browser itself, so the key reaches only Inkstage's own pages. A cookie that leaked to another port is useless without it. The key is readable by script on Inkstage's own pages; the cookie is not. Each covers the other's weakness. Because every `/api` call needs the header, the app makes all of them, downloads and streams included, with `fetch`, as it does today; no link or form may point straight at `/api`.
 
 ### 2.4 A start password, and reaching it from elsewhere
 
@@ -201,8 +208,8 @@ Acceptance: no visible change. Review: **architect final review** (sign-in, sess
 After: E2 (it also touches the loader).
 
 ### P2 — Open without sign-in
-Scope: section 2 in full: `LocalOwner`, the launcher's one-time token and `POST /api/local/session`, the host, origin and fetch-metadata checks, `SameSite=Strict`, the optional start password, the refusal to listen beyond loopback without one, section 2.5 for an existing database, the setup wizard without its account step, the sign-in screen reduced to the start password, launcher messages in both languages.
-Tests: each row of the table in 2.2 as a test, including a forged `Host`, a missing and a foreign `Origin`, `Sec-Fetch-Site: cross-site`, a replayed token, an expired token, a token for another instance; start refused on a non-loopback address without a password; throttle on the start password; an existing database with one account and with several; the smoke test opens the app with no sign-in.
+Scope: section 2 in full: `LocalOwner`, the launcher's one-time token and `POST /api/local/session`, the host, origin and fetch-metadata checks, the session key, `SameSite=Strict`, the optional start password, the refusal to listen beyond loopback without one, section 2.5 for an existing database, the setup wizard without its account step, the sign-in screen reduced to the start password, launcher messages in both languages.
+Tests: each row of the table in 2.2 as a test, including a forged `Host`, a missing and a foreign `Origin`, `Sec-Fetch-Site: cross-site`, `Sec-Fetch-Site: cross-site` on a page request (served) and on an `/api` request (refused), an `Origin` with the right host and another port, the cookie without the session key and the key without the cookie, two instances on one machine keeping separate cookies, the route-table test that safe methods write nothing, a source test that no link or form in the web app points at `/api`, a replayed token, an expired token, a token for another instance; start refused on a non-loopback address without a password; throttle on the start password; an existing database with one account and with several; the smoke test opens the app with no sign-in.
 Acceptance: a new user double-clicks and writes; the README's start section is rewritten in this PR. Review: **architect final review**.
 After: P1.
 
