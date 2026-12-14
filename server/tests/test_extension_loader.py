@@ -1,0 +1,251 @@
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from fastapi import APIRouter, FastAPI
+from fastapi.routing import iter_route_contexts
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import Column, Integer, Table
+from sqlalchemy.ext.asyncio import AsyncEngine
+from starlette.responses import Response
+from starlette.staticfiles import StaticFiles
+from starlette.websockets import WebSocket
+
+from app import main
+from app.ai.metering import Metering
+from app.core.config import Settings
+from app.db.base import Base
+from app.extensions import Core, Extension, loader
+from app.services.manuscript_import.worker import ReaderProcesses
+from app.services.runner import Runner
+from tests.extension_sample import SampleExtension
+
+
+class TestEntryPoint:
+    __test__ = False
+
+    def __init__(self, load: Callable[[], Extension]) -> None:
+        self.load = load
+
+
+def install(monkeypatch: pytest.MonkeyPatch, *extensions: Extension) -> None:
+    entries = tuple(TestEntryPoint(lambda item=item: item) for item in extensions)
+    monkeypatch.setattr(loader, "entry_points", lambda **_: entries)
+
+
+@pytest.mark.parametrize(
+    ("attribute", "value", "error"),
+    [
+        ("name", "../sample", "name must match"),
+        ("api", 2, "incompatible API version"),
+        ("migrations", lambda: Path("migrations"), "requires extension data support"),
+        ("stores_project_data", True, "requires extension data support"),
+        (
+            "messages",
+            lambda: {"en": {"sample": "Sample"}, "zh-CN": {"sample": "示例"}},
+            "message codes must use the extension's prefix",
+        ),
+        (
+            "messages",
+            lambda: {"en": {"x.sample.sample": "Sample"}, "zh-CN": {}},
+            "same keys in en and zh-CN",
+        ),
+    ],
+)
+async def test_refuses_invalid_extensions(
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    attribute: str,
+    value: object,
+    error: str,
+) -> None:
+    sample = SampleExtension()
+    monkeypatch.setattr(sample, attribute, value)
+    install(monkeypatch, sample)
+    with pytest.raises(loader.ExtensionLoadError, match=error):
+        async with app.router.lifespan_context(app):
+            pytest.fail("Startup must fail")
+    assert error in caplog.text
+
+
+async def test_duplicate_name_restores_routes_and_messages(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install(monkeypatch, SampleExtension(), SampleExtension())
+    original_routes = list(app.routes)
+    original_messages = app.state.messages
+    with pytest.raises(loader.ExtensionLoadError, match="duplicate extension name"):
+        async with app.router.lifespan_context(app):
+            pytest.fail("Startup must fail")
+    assert app.routes == original_routes
+    assert app.state.messages is original_messages
+    assert app.state.extensions == ()
+
+
+@pytest.mark.parametrize(
+    "kind", ["traversal", "relative", "parameter", "mount", "socket"]
+)
+async def test_checks_effective_registered_routes(
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+) -> None:
+    router = APIRouter()
+
+    async def endpoint() -> Response:
+        return Response()
+
+    async def socket(websocket: WebSocket) -> None:
+        await websocket.close()
+
+    if kind == "mount":
+        nested = APIRouter()
+        nested.mount("/", StaticFiles())
+        router.include_router(nested, prefix="/nested")
+    elif kind == "socket":
+        router.add_api_websocket_route("/{target:path}", socket)
+    else:
+        router.add_api_route("/", endpoint)
+        # FastAPI compiles the actual route again with the inclusion prefix.
+        router.routes[0].path = {
+            "traversal": "/../../health",
+            "relative": "outside",
+            "parameter": "{target:path}",
+        }[kind]
+    sample = SampleExtension()
+    monkeypatch.setattr(sample, "routers", lambda: [router])
+    install(monkeypatch, sample)
+    with pytest.raises(loader.ExtensionLoadError, match="only FastAPI HTTP|API prefix"):
+        async with app.router.lifespan_context(app):
+            pytest.fail("Startup must fail")
+
+
+async def test_refuses_tables_mapped_during_discovery(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def load() -> Extension:
+        Table("x_sample_record", Base.metadata, Column("id", Integer, primary_key=True))
+        return SampleExtension()
+
+    monkeypatch.setattr(loader, "entry_points", lambda **_: (TestEntryPoint(load),))
+    try:
+        with pytest.raises(loader.ExtensionLoadError, match="extension tables require"):
+            async with app.router.lifespan_context(app):
+                pytest.fail("Startup must fail")
+    finally:
+        Base.metadata.remove(Base.metadata.tables["x_sample_record"])
+
+
+@pytest.mark.parametrize(
+    "phase", ["discovery", "entry-point loading", "validation", "startup"]
+)
+async def test_failure_is_sanitized_and_core_resources_close_in_order(
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    phase: str,
+) -> None:
+    calls = []
+    original_dispose = AsyncEngine.dispose
+
+    async def recover(*args: object) -> None:
+        calls.append("recovery")
+
+    async def readers_close(self: ReaderProcesses) -> None:
+        calls.append("readers")
+
+    async def runner_shutdown(self: Runner) -> None:
+        calls.append("runner")
+
+    async def meter_drain(self: Metering) -> None:
+        calls.append("meter")
+
+    async def dispose(self: AsyncEngine) -> None:
+        calls.append("engine")
+        await original_dispose(self)
+
+    def fail() -> Extension:
+        raise RuntimeError("invented private marker")
+
+    async def startup(core: Core) -> None:
+        assert core.session_factory is app.state.session_factory
+        assert core.write_session_factory is app.state.write_session_factory
+        assert core.ai is app.state.ai
+        assert core.runner is app.state.runner
+        assert core.settings is app.state.settings
+        calls.append("extension")
+        fail()
+
+    monkeypatch.setattr(main, "interrupt_stale_actions", recover)
+    monkeypatch.setattr(ReaderProcesses, "close", readers_close)
+    monkeypatch.setattr(Runner, "shutdown", runner_shutdown)
+    monkeypatch.setattr(Metering, "drain", meter_drain)
+    monkeypatch.setattr(AsyncEngine, "dispose", dispose)
+
+    sample = SampleExtension()
+    install(monkeypatch, sample)
+    if phase == "discovery":
+        monkeypatch.setattr(loader, "entry_points", lambda **_: fail())
+    elif phase == "entry-point loading":
+        monkeypatch.setattr(loader, "entry_points", lambda **_: (TestEntryPoint(fail),))
+    elif phase == "validation":
+        monkeypatch.setattr(sample, "messages", fail)
+    else:
+        monkeypatch.setattr(sample, "startup", startup)
+    with pytest.raises(
+        loader.ExtensionLoadError, match=f"{phase} failed: RuntimeError"
+    ):
+        async with app.router.lifespan_context(app):
+            pytest.fail("Startup must fail")
+    assert calls == [
+        "recovery",
+        *(["extension"] if phase == "startup" else []),
+        "readers",
+        "runner",
+        "meter",
+        "engine",
+    ]
+    assert f"{phase} failed: RuntimeError" in caplog.text
+    assert "invented private marker" not in caplog.text
+
+
+async def test_registration_is_lifespan_local_and_preserves_web_fallback(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "index.html").write_text("Sample app", encoding="utf-8")
+    app = main.create_app(settings.model_copy(update={"web_dir": tmp_path}))
+    original = list(app.routes)
+    sample = SampleExtension()
+    path = "/api/x/sample/api/auth/me"
+    assert path not in app.openapi()["paths"]
+    async with app.router.lifespan_context(app):
+        assert app.routes == original
+    install(monkeypatch, sample)
+
+    for _ in range(2):
+        async with app.router.lifespan_context(app):
+            assert path in app.openapi()["paths"]
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                assert (await client.get("/sample-page")).text == "Sample app"
+                assert (await client.get("/api/health")).status_code == 200
+                assert (await client.post(path)).status_code == 401
+        assert app.routes == original
+        assert path not in app.openapi()["paths"]
+
+
+def test_core_routes_have_no_extension_dependencies(app: FastAPI) -> None:
+    for route in iter_route_contexts(app.routes):
+        if route.path in {"/api/extensions", "/api/features"}:
+            continue
+        pending = [route.dependant]
+        while pending:
+            dependency = pending.pop()
+            assert not getattr(dependency.call, "__module__", "").startswith(
+                "app.extensions"
+            )
+            pending.extend(dependency.dependencies)

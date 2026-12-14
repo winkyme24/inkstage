@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 from sqlalchemy import select
+from starlette._utils import get_route_path
 
 from app.core.config import Settings
 from app.core.errors import AppError
@@ -47,8 +48,8 @@ async def enforce_request(
         origin is not None and origin not in settings.allowed_origins
     ):
         raise AppError("auth.origin_not_allowed", 403)
-    route = request.scope.get("route")
-    path = getattr(route, "path", None)
+    # An included router's local path can omit its registered prefix.
+    path = get_route_path(request.scope)
     if (
         user is not None
         and user.must_change_password

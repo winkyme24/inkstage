@@ -158,14 +158,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(generate_master_key())
         return 0
     if args.command == "openapi":
-        # Import the registered application without reading a local dotenv file.
+        # The checked-in web client uses the standalone core schema.
         env_file = Settings.model_config.get("env_file")
         Settings.model_config["env_file"] = None
         try:
-            from app.main import app
+            from app.main import create_app
+
+            schema = create_app(include_extension_schema=False).openapi()
         finally:
             Settings.model_config["env_file"] = env_file
-        print(json.dumps(app.openapi(), indent=2, sort_keys=True))
+        print(json.dumps(schema, indent=2, sort_keys=True))
         return 0
     password = None
     if args.command in {"create-admin", "create-user", "reset-password"}:

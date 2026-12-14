@@ -1,7 +1,7 @@
 import logging
 from asyncio import Semaphore
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from secrets import token_bytes
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -46,16 +46,23 @@ from app.core.i18n import load_messages
 from app.core.permissions import load_policy
 from app.core.security import LoginThrottle, Passwords
 from app.core.web import ApiNosniff, WebMount, WebStaticFiles
+from app.db.base import Base
 from app.db.models import User
 from app.db.session import make_engine, make_session_factory, make_write_session_factory
+from app.extensions import Core
+from app.extensions.api import router as extensions_router
+from app.extensions.loader import load_extensions
 from app.services.assist.runs import interrupt_stale_runs
 from app.services.manuscript_import.worker import ReaderProcesses
 from app.services.runner import Runner
 
 logger = logging.getLogger(__name__)
+_CORE_TABLES = frozenset(Base.metadata.tables.values())
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, *, include_extension_schema: bool = True
+) -> FastAPI:
     configured = settings if settings is not None else Settings()
     web_dir = configured.web_dir
     web_build_available = web_dir is not None and (web_dir / "index.html").is_file()
@@ -109,8 +116,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         reader_processes = ReaderProcesses()
         application.state.reader_processes = reader_processes
         meter = Metering(read, write, pricing.prices)
-        has_runs = False
-        try:
+        has_runs = has_pending = False
+
+        async def settle_runs() -> None:
+            if has_runs:
+                async with meter.completion.begin() as session:
+                    await interrupt_stale_runs(session, settle_pending=has_pending)
+
+        async with AsyncExitStack() as cleanup:
+            cleanup.push_async_callback(engine.dispose)
+            cleanup.push_async_callback(settle_runs)
+            cleanup.push_async_callback(meter.drain)
+            cleanup.push_async_callback(runner.shutdown)
+            cleanup.push_async_callback(reader_processes.close)
             async with engine.connect() as connection:
                 has_runs, has_pending = await connection.run_sync(
                     lambda conn: (
@@ -130,7 +148,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await interrupt_stale_actions(
                 engine, write, configured.action_stale_minutes
             )
-            application.state.ai = AiRouter(
+            ai = AiRouter(
                 meter,
                 catalogue,
                 keyring,
@@ -140,17 +158,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "openai_compatible": CompatibleAdapter(configured),
                 },
             )
-            yield
-        finally:
-            try:
-                await reader_processes.close()
-                await runner.shutdown()
-                await meter.drain()
-                if has_runs:
-                    async with meter.completion.begin() as session:
-                        await interrupt_stale_runs(session, settle_pending=has_pending)
-            finally:
-                await engine.dispose()
+            application.state.ai = ai
+            core = Core(read, write, ai, runner, configured)
+            async with load_extensions(application, core, _CORE_TABLES):
+                yield
 
     application = FastAPI(
         title="Inkstage",
@@ -163,6 +174,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.state.settings = configured
     application.state.messages = load_messages()
+    application.state.extensions = ()
     application.state.manuscript_key = token_bytes(32)
     application.state.manuscript_uploads = Semaphore(4)
     application.state.manuscript_slots = Semaphore(2)
@@ -188,6 +200,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(usage_router)
     application.include_router(credentials_router)
     application.include_router(model_presets_router)
+    application.include_router(
+        extensions_router, include_in_schema=include_extension_schema
+    )
 
     base_openapi = application.openapi
 
