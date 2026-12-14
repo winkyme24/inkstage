@@ -3,6 +3,8 @@
 > 中文摘要：一位所有者和几个 AI 角色的分工。架构师（Claude Fable 5.2）负责设计文档、硬规则、大模块的拆解、模型提示词的措辞，以及**重要 PR 的终审**；协调者（Claude Opus 5.5）负责拆任务、派活、审核每一个 PR 和日常工作，**审核和自动检查都通过后由协调者合并，然后派下一件事**；实现者（Codex，GPT-6.2 Sol）按任务文件写代码；界面的视觉设计由 Opus 5.5、GPT-6.3 Astra、Gemini 4 Neon 三方一起做。审核分两级：普通 PR 只需协调者审，重要的才交架构师终审，哪些算重要见规则 2 的表。设计和其他 PR 一样，审核通过就合并，由协调者用大白话告诉所有者；只有产品方向、钱、许可证、对用户的承诺、界面的视觉方向，以及会削弱 `AGENTS.md` 里"不可商量"规则的改动，才等所有者决定。原则是：越难反悔的决定越往上交，越具体可验证的事越往下放。先有设计，再有任务。
 >
 > 2026-12-13 所有者决定：团队协作现在不做；大纲求助的第 6–8 步推迟，先做一个最小的写作工作台并用真实作品试用；剧情分叉暂时用"导出再导入成新项目"；本阶段在"文字变成画面"之前停下，分镜、图像、声音、视频都不开工。协调者据此把本阶段的工作范围定为：做到成品文字，也就是小说和剧本。
+>
+> 2026-12-14 所有者决定：墨台分成公开核心和私有付费扩展两部分，哪些归哪边见 `design/extension-points.md` 第 1 节。扩展的设计、任务和代码都在私有仓库，不写进这里；这里只保留核心一侧的接口。
 
 Inkstage is built by one human owner and several AI roles. This file says which role does what, so that each session can start from the repository alone, without earlier conversations.
 
@@ -58,17 +60,18 @@ Applied to the work that is planned today:
 | Task 020: outline writes check the revision the client saw; export says when a bundle exceeds the import limits (merged in PR #50) | — | no |
 | Frontend | [Frontend design](design/frontend.md) | **yes** for the shell: sign-in, API client, error and locale handling; no for screens |
 | One-command start: the Windows package first, then Docker and deployment | — | **yes** — keys, exposure, rate limits |
-| *Later* — extension points: loader and surface, with the first thing that needs an extension. The frontend shell carries only two seams for it now (`extension-points.md` section 8) | `extension-points.md` (approved) | **yes** |
+| Extension points, step 1: loader and surface, extension data, extension screens (`extension-points.md` section 14, tasks E1–E3) | `extension-points.md` (revised 2026-12-14) | **yes** — all three |
 | Minimal writing workbench: `scenes`, `scene_versions`, the link from scenes to outline nodes (`story-layer.md` section 11) | scene-workbench design first | **yes** — each task that adds a table |
 | Text outputs: novel, then screenplay | design first (output modules, grouping into chapters and episodes) | first module yes, later ones no |
-| Story-layer ledger: `facts`, `scene_refs`, `knowledge_events`, `threads` — only after the extraction experiment | design decisions from the experiment's numbers | **yes** — each task that adds a table |
+| Story-layer ledger kept by hand: `facts`, `scene_refs`, `knowledge_events`, `threads` (`story-layer.md` section 12) | a design for manual entry first | **yes** — each task that adds a table |
 | Admin console API; API tokens | — | **yes** |
 | *Postponed (owner, 2026-12-13)* — design step 6: `guide` | prompt and the genre decision lists | no |
-| *Postponed* — design step 7: router `avoid`; `review_logic`, `review_period`, reconcile, `verify_idea` | prompts | **yes** — routing |
-| *Postponed* — design step 8: online verification | prompt | **yes** — model layer, new usage unit |
-| *Not in this phase* — extension points: `Payer`; closed extensions (credits, media outputs) | designs in the private repository | **yes** for `Payer` and credits; first media module yes, later ones no |
+| *Postponed* — design step 7, the core's part: router `avoid`. Cut when the first extension needs it | — | **yes** — routing |
+| *Postponed* — design step 8, the core's part: `web_search` on a request, the `search` usage unit, citations | — | **yes** — model layer, new usage unit |
+| *Not here* — the tools of steps 7 and 8, the AI crew and review panel, and every other extension (`extension-points.md` section 1.1) | designs in the private repository | by that repository's own rules |
+| *Later* — extension points: `Payer`, with the hosted service | `extension-points.md` section 3, re-checked against the router | **yes** — model layer |
 | *Not built now (owner, 2026-12-13)* — organisations and team work | a design in this repository first (`extension-points.md` section 6) | **yes** |
-| *Not started in this phase* — storyboard, image, audio, video | — | — |
+| *Not here* — storyboard, image, audio, video are extensions; the model-layer capabilities they need are core and are cut with the first module | — | **yes** for the model layer |
 
 **When the second level ends.** Final review is for building the foundations. When every row marked **yes** above that belongs to this phase is merged and every module has an approved design in `docs/design/`, the owner removes the architect column from this rule. After that the architect is brought in for new designs, changes to `AGENTS.md`, and escalations.
 
@@ -120,6 +123,6 @@ The owner's goal for this phase is to stop before text becomes pictures. From th
 
 Alongside 3 and 4, needing no code: the owner runs the extraction experiment (`story-layer.md` section 8) on real scenes.
 
-After the phase, in an order the owner and the architect set from what the trials show: the story-layer ledger (if the experiment passes), design steps 6–8 of `outline-and-assist.md`, the AI crew on the workbench. The admin console API and API tokens come before the server is opened to other users, whenever that is. The hosted platform's key pool and credits, organisations, and every output beyond text come later still.
+After the phase, the owner's order of 2026-12-14: extension points step 1 (tasks E1–E3), so that the first extension can be built in the private repository; then, in this repository, what that extension and the hosted service need from the core (router `avoid`, later `Payer`). Core work with no fixed place in that order, set by the owner and the architect from what the trials show: the story ledger kept by hand, and `guide`. The admin console API and API tokens come before the server is opened to other users, whenever that is. Organisations wait for a design in this repository.
 
 An alternative plot line is handled, for now, by exporting the project and importing it as a new one.

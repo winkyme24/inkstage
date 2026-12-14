@@ -16,8 +16,10 @@
 > 2026-12-06 与项目所有者四次确认后的版本。
 >
 > 2026-12-13 补充：第 16 节的第 1–5 步已经做完并合并；第 6–8 步（引导、正文审核、联网核实）按所有者决定推迟，先做最小写作工作台。采纳的记录与撤销另见 `adoption-undo.md`。剧情分叉暂时用"导出，再导入成新项目"来做。
+>
+> 2026-12-14 补充：按所有者当天的决定，推迟的三步分属两边。**留在公开核心**：第 6 步的引导（`guide`），以及第 7、8 步里属于模型层的部分（换一家模型复核的路由、联网搜索及其计量）。**归私有扩展**：对贴进来的正文做逻辑与考据审核、对账、点子考据、联网核实这几个工具。已经合并的推演检查（`stress_test`）仍在核心。理由见 `extension-points.md` 第 1.1 节。本文里这几个工具的设计保留作记录，不在这个仓库里实现。
 
-Status: **approved** (PR #22, merged 2026-12-06). Author: architect. Build steps 1–5 of section 16 are merged; steps 6–8 are postponed by the owner's decision of 2026-12-13 and stay as designed. Amended by `adoption-undo.md` (sections 3, 6, 7 and 8: the record of an adoption, undo, and what `picked` means) and by `story-layer.md` section 11 (a scene may realise several nodes).
+Status: **approved** (PR #22, merged 2026-12-06). Author: architect. Build steps 1–5 of section 16 are merged; steps 6–8 are postponed by the owner's decision of 2026-12-13, and since 2026-12-14 only part of them is core (section 16, "State on 2026-12-14"). Amended by `adoption-undo.md` (sections 3, 6, 7 and 8: the record of an adoption, undo, and what `picked` means) and by `story-layer.md` section 11 (a scene may realise several nodes).
 
 All examples are invented (`AGENTS.md` rule 1).
 
@@ -414,6 +416,16 @@ What to look for, as a judgement and not a measured standard: at least one way p
 Steps 5, 6 and 7 are independent of one another. Step 2 can run alongside step 3.
 
 **State on 2026-12-13:** steps 1–5 are merged. Steps 6, 7 and 8 are postponed by the owner; they are cut after the minimal writing workbench has been tried on real work. Who reviews what is now in `docs/workflow.md` rule 2.
+
+**State on 2026-12-14** (owner's open-core decision; reasons in `extension-points.md` section 1.1):
+
+| Step | In this repository | Extension, not built here |
+| --- | --- | --- |
+| 6 | `guide` and the genre decision lists | — |
+| 7 | the router's `avoid` | `review_logic`, `review_period`, reconcile, `verify_idea` |
+| 8 | `TextRequest.web_search`, the `search` usage unit, `citations` (section 12, "Model layer") | the tool `verify_online` |
+
+For the extension column, D6, D7, section 12 and the prompt outlines of section 13 remain as the record of what was decided on 2026-12-06; their working design is kept with the extension. `stress_test` is merged and stays core, with the single review it has today. Decision 5 of section 17 (online verification on the author's own key) is carried by the extension's design, not by this repository.
 
 Everything here is reachable only through the API until the frontend shell exists. The outline is the screen the frontend should be built around.
 

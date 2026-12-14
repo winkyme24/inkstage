@@ -11,8 +11,10 @@
 > 2026-12-06 与项目所有者确认后的补充：一个项目只有一条时间线，时间循环和失忆按"认知被遮蔽"处理；同时发生的场景可以标成一组；章节、集、幕是各产出形态自己的分组，默认一场戏就是一节；定稿就是并入正史并且记账，没想好的戏留在草稿；动手做场景相关的表之前先做一次抽取实验，做法见第 8 节。
 >
 > 2026-12-13 架构师的两条裁定（第 11 节）：**最小写作工作台可以先于抽取实验建场景表**，但只建"场景"和"场景版本"，不碰事实和知情账，也不出现"定稿进正史"这个状态；作者选定的那一版正文单独记一个指针。抽取实验改为把守事实、依赖、知情、伏笔这几张表。**大纲节点和场景是多对多**：一场戏可以落实几个节点，一个节点也可以由几场戏写出来，用一张关联表记录。
+>
+> 2026-12-14 所有者决定后的裁定（第 12 节）：**账本由作者亲手记，做在公开核心里**；"谁知道什么"、欠的债、吃书的影响范围，都是从作者记下的内容里查出来的，也在核心。**让模型自动提出记账内容（抽取）、自动核对正文与账本、AI 演员**属于私有扩展，不在这个仓库里做。表结构不变。抽取实验不再把守这几张表，改为把守扩展里的自动抽取。
 
-Status: **approved** (PR #4, merged 2026-12-06, after the owner's review of that day). Author: architect. Amended on 2026-12-13 by section 11; the minimal workbench that section allows is designed in `scene-workbench.md`. Built so far: step 1 of section 9 (`entities`, `entity_revisions`, project settings and rules, `ideas`). No scene, fact or knowledge table exists yet.
+Status: **approved** (PR #4, merged 2026-12-06, after the owner's review of that day). Author: architect. Amended on 2026-12-13 by section 11; the minimal workbench that section allows is designed in `scene-workbench.md`. Amended on 2026-12-14 by section 12: the ledger is kept by hand in the core, and extraction, automatic checks and actors are extensions. Built so far: step 1 of section 9 (`entities`, `entity_revisions`, project settings and rules, `ideas`). No scene, fact or knowledge table exists yet.
 
 All examples are invented. No user manuscript content appears in this repository (`AGENTS.md` rule 1).
 
@@ -371,6 +373,24 @@ What is fixed here; the rest belongs to the scene-workbench design:
 - Whether a node has changed since a version was written is read from that version's `manifest` (D4), not from the link.
 
 To confirm in the trial, as a number and not as a gate: how many scenes link more than one node, and how many nodes have more than one scene.
+
+## 12. Rulings of 2026-12-14 (architect)
+
+Made after the owner's decision that Inkstage is open core (`extension-points.md` sections 1 and 9): the story ledger kept by hand is core; automatic checking is an extension.
+
+**What is core.** The tables of section 3 as designed, and the author's own entry and confirmation of facts, references, knowledge events and threads. The folds and queries of D3 and D4 (what a character knows at a scene, debts, stale references, waivers) are deterministic reads of what the author recorded, so they are core too. `final`, canon and section 6 become core with them; in section 6 the author fills the checklist, and step 2 (proposals) happens only where an extension supplies them.
+
+**What is an extension, and is not built in this repository.**
+- Extraction: a model proposing a scene's bookkeeping (section 6 step 2, the appendix prompt).
+- Automatic checks of text against the ledger and the cards (the reviews named in section 1, items 1 and 5).
+- Actors (section 5). Section 5 stays as the statement of what the ledger must be able to supply to one.
+- The model judging stale references and proposing fixes or an in-story reconciliation (D4, section 4 "A retcon"). The list of stale references itself is core.
+
+**What this changes in the sections above.**
+- The tables do not change. Section 8 already said that they stay the same when references and knowledge events are author-initiated; that is now the core's way of working, not the fallback. `origin = extracted` and `state = proposed` stay in the schema for rows an extension proposes. An extension writes them only through a core service, which is designed with the ledger (`extension-points.md` section 7, rule 4).
+- **The experiment of section 8 no longer gates the tables.** It decides whether and how extraction is built, which is the extension's question, and its result table goes to that design. It is still worth running before the manual screens are designed: the minutes per scene it measures say how light manual entry has to be.
+- Section 9, steps 3 to 5, wait for a design of manual entry instead of for the experiment. Section 11.1, conditions 1 and 2, bind the minimal workbench as before.
+- The risk named first in section 7 changes shape: with no proposals the author does all the marking. The design of manual entry must keep it to what the author chooses to track, and must be tried on a real story before the tables are frozen.
 
 ## Appendix — draft extraction prompt for the experiment
 

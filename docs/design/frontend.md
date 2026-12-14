@@ -480,6 +480,8 @@ Both halves of G11 are required for this section's promise. Until G11 is merged 
 - **Navigation registry.** Project and account navigation are built from a list of entries `{id, route, label key, order, feature?}` registered by features at start-up. Core screens register themselves this way; the scene workbench will; an extension's screens would.
 - **Features hook.** `useFeatures()` answers "is this feature allowed, on trial or locked". In this phase it answers "nothing registered" from a constant and makes **no request**. **Core entries never name a feature** — the frontend half of the promise that nothing in the core is gated — and a test asserts it, mirroring the backend test.
 
+**Amended 2026-12-14.** Step 1 is now due and its frontend half is task E3 of `extension-points.md` section 14. How an extension's screens join the app (a folder that is empty in this repository, compiled in at build time), the condition under which the hook makes its one request, and the changed navigation rule (an entry naming a feature is shown in every state the server reports, `locked` included, and hidden only when the server does not know the feature) are in section 12 of that document, and only there. The paragraph below records why the seams came first.
+
 Why later: nothing in this phase is an extension. Text outputs are core and no closed module exists, so both endpoints would return empty lists and the shell would behave identically. The loader is built with the first thing that needs it (the hosted service, or the first closed module); the hook is then switched to the endpoints and `feature.locked` gets its place in the error handler, with no screen changing.
 
 ## 11. Accessibility, keyboard, Chinese text, large outlines

@@ -1,48 +1,101 @@
 # Extension points — design
 
-> 中文摘要：墨台分成两部分。**这个仓库（AGPL）是完整的开源版**：一个作者自己部署、用自己的模型密钥、把故事写出来，所需的一切都在这里。官方托管服务和商业合作另外会用到一些不公开的模块（平台点数、团队功能、分镜/漫画/有声/视频等制作类输出），它们放在另一个私有仓库里，作为"扩展"装到核心上。本文只规定核心一侧的接口：扩展怎么被加载、能接在哪四个地方、必须遵守哪些规则。核心永远不依赖扩展；不装任何扩展时，开源版功能完整，且开源版里的功能永远不会被"功能开关"锁住。
+> 中文摘要：墨台分成两部分。**这个仓库（AGPL）是公开核心**：一个不依赖任何扩展就完整可用的写作工具，已经合并进来的功能永远免费、永远不上锁。另有一批不公开的模块放在私有仓库里，作为"扩展"装到核心上，只在官方托管的网页版提供；桌面版和自己部署的开源版不含这些模块。
+>
+> 2026-12-14 所有者重新划了线。**留在核心的**：已经在这里的全部功能（大纲和求助工具、点子、卡片、场次、AI 写作和修改、成书、剧本、稿件导入、导出、自备密钥、用量记录），以及以后要做的**手动故事账本**（作者自己记伏笔、谁知道什么）。**放到扩展的**：AI 自动查漏洞、多位 AI 审稿、AI 剧组演戏、学习文风与偏好、作品翻译、分镜、图像、漫画、有声、视频，以及托管服务才需要的东西（平台点数、会员与付款、团队、运营后台）。划线的原则：作者亲手做的事，和现有工具同类的单次求助，属于核心；AI 成组地、自动地替作者去查、去审、去演、去学、去译、去做成画面和声音，属于扩展。
+>
+> 本文只规定核心一侧的接口和边界：扩展怎么被加载，后端能接在哪里，前端页面怎么接进来，必须遵守哪些规则，核心和扩展的版本怎么对应。扩展自己的产品设计（怎么试用、怎么解锁、怎么收费）不在这个仓库里。核心永远不依赖扩展。
+>
+> 这一版和 2026-12-11 的版本相比，改掉了两句不再成立的话："写故事所需的一切都在这里"和"提示词全部留在核心"。保留并且写得更准确的承诺只有两条，见第 1 节。
 
-Status: **approved by the owner, 2026-12-11.** Tasks are cut from section 8.
+Status: **revised on 2026-12-14** after the owner's decision of that day; it replaces the version approved on 2026-12-11. Author: architect. Step 1 of section 8 is cut into tasks in section 14.
 
 ## 1. Two parts
 
-| | Where | Licence |
+| | Where | Licence | Runs on |
+| --- | --- | --- | --- |
+| **Core** — a complete writing tool for one author with their own model keys | this repository | AGPL-3.0 | the desktop package, a self-hosted server, the official hosted service |
+| **Extensions** — work the AI does as a crew or automatically, media production, and what running a service for many people needs | a separate private repository | not open | the official hosted service only |
+
+**The rule that decides where a thing goes.** What the author does by hand, and single-question help in the tool families the core already has, is core. Work that the AI does as a crew or automatically (checking, reviewing, performing, learning, translating, producing pictures and sound) is an extension, and so is anything that exists only because a service is run for many people.
+
+**Core today** (merged, and listed in the README): outline and its help tools, idea pool, cards, scenes with drafts and versions, model-assisted writing and revising, the novel and screenplay outputs, manuscript import, project export and import, own-key credentials, routing, usage metering, accounts and roles, the audit log, and all isolation and credential-protection code.
+
+**Core, planned:** the story ledger kept by hand (facts, who knows what, threads, and the lists computed from them); the `guide` tool; the admin console API and API tokens for a self-hosted server; the model layer for every capability, because only `app/ai/` may call a provider (`AGENTS.md` rule 2).
+
+**Extensions:** automatic checking of the text against the ledger and cards; review of written text by several AI reviewers; the AI crew that acts a scene out; learning the author's style and preferences; translation of a work; storyboard, image, comic, audio and video outputs and the visual and voice consistency they need; a platform key pool with prepaid credits; membership and payment; organisations and teams; the operator's console for a hosted service.
+
+Section 1.1 gives the side and the reason for each piece of postponed work.
+
+**Two promises the core keeps, and the README states:**
+
+1. **With no extension installed the core is a complete, usable writing tool.** Nothing in it is a stub that only an extension fills in, and no core screen advertises an extension.
+2. **Nothing merged into this repository is ever locked.** No core route, screen or tool checks a feature state (section 5), on any edition, the hosted one included.
+
+What the core does not promise: that everything useful for writing a story will be built here. The lists of planned work above are plans; promise 2 attaches to a feature when it is merged. A piece of work can move from the extension list to the core later. Nothing moves the other way once merged.
+
+**Licence.** The core stays AGPL-3.0. The owner is, today, the only copyright holder of the core, which is what lets the hosted service run the core together with modules that are not open. That reading, the hosted service's terms, and the contributor agreement must be confirmed by a lawyer before the hosted service opens and before the first outside contribution is merged (`docs/tasks/backlog.md`, "Contributor agreement"). Nothing in this document is legal advice.
+
+### 1.1 Where postponed and unbuilt work goes
+
+| Work | Side | Why |
 | --- | --- | --- |
-| **Core** — everything one author needs to build a story with their own model keys on their own server | this repository | AGPL-3.0 |
-| **Extensions** — what is needed to run a service for many people, and production modules for teams and studios | a separate private repository | commercial |
+| Story ledger tables and manual entry: `facts`, `scene_refs`, `knowledge_events`, `threads`; the knowledge table, debts and stale references as queries (`story-layer.md` D3, D4) | **core** | Owner's decision. The author records; the lists are deterministic queries over what was recorded |
+| Extraction: a model proposes a scene's bookkeeping (`story-layer.md` section 6, step 2) | extension | It is the automatic half of the ledger. It writes proposals into the core's tables through a core service that is designed with the ledger |
+| Automatic checks of text against the ledger and cards (over-knowledge, motive, lies, twist re-reading) | extension | Owner's decision |
+| `outline-and-assist.md` step 6: `guide` | **core** | One question at a time on the outline, the same family as the tools already merged, and the way in for an author who starts from nothing |
+| Step 7, model layer: router `avoid` | **core** | Routing lives only in `app/ai/`. Built when the first reviewer needs it |
+| Step 7, tools: `review_logic`, `review_period`, reconcile, `verify_idea` | extension | AI review of written text, with an independent second reviewer. `stress_test`, which is merged, stays core |
+| Step 8, model layer: `web_search` on a request, the `search` usage unit, citations | **core** | Model layer and metering |
+| Step 8, tool: `verify_online` | extension | It verifies the findings of the reviewers above |
+| The crew on the scene workbench: actors, director (`story-layer.md` section 5, `scene-workbench.md` D1) | extension | Many calls per scene, working for the author. The single writer that is merged stays core and is enough to write with. Not named by the owner: see section 9 |
+| The review panel on the scene workbench | extension | Owner's decision |
+| Style samples the author pastes (merged) | **core** | Merged |
+| Learning style and preference notes from the author's edits | extension | Owner's decision |
+| Translation of a work; storyboard, image, comic, audio, video | extension | Owner's decision |
+| Organisations and teams | extension, on a design in this repository | Section 6 |
 
-The rule that decides where a thing goes: *if a single author self-hosting with their own keys needs it to write their story, it is core.*
-
-**Core, always:** outline, assist tools and their prompts, genre lists, reviews, idea pool, cards, the story layer and scene workbench, text outputs (novel, screenplay), import and export, own-key credentials, routing, usage metering, accounts and roles for a self-hosted server, the audit log, basic administration, and **all** isolation and credential-protection code.
-
-**Extensions:** a platform key pool with prepaid credits; organisations and teams; media outputs (storyboard, comic, audio, video) and the visual and voice consistency they need; the operator's console for a hosted service.
-
-Two promises the core keeps, and the README states:
-1. With no extension installed the core is a complete product. Nothing in it is a stub that only an extension fills in.
-2. **No feature of the core is ever gated by an entitlement** (section 5). Entitlements apply only to features an extension registers.
+When a row says "core" for a model-layer change and "extension" for the tool, the extension still calls the model only through `app/ai/` (section 10).
 
 ## 2. Loading
 
 - An extension is a Python package installed beside the server by the **server operator**. It is found through the entry-point group `inkstage.extensions`; each entry point returns one `Extension` object. There is no upload, marketplace or runtime install, and no setting in the database can load code.
 - The core **never imports an extension**, and no core test needs one. CI for this repository runs with none installed.
-- At startup the server logs the name and version of every loaded extension. `GET /api/extensions` returns, to any signed-in user, the list of names and the features each registers (no secrets, no versions), so the frontend can show or hide entries.
+- At startup the server logs the name and version of every loaded extension. The server **refuses to start** when an extension's `api` differs from the core's (section 13), when two share a name, or when a check below fails. An extension that fails at start never leaves the server running half-extended.
+- `GET /api/extensions` returns, to any signed-in user, each extension's name, its feature names and `stores_project_data` (no secrets, no versions).
 - An extension runs in the server process with the server's full trust. The rules in section 7 are obligations on the extension's code, checked by its own review and tests; the core cannot enforce them by sandboxing.
 
 ```python
+EXTENSION_API = 1                  # the core's number; section 13
+
 class Extension(Protocol):
-    name: str                      # lowercase, [a-z0-9_], unique
+    name: str                      # [a-z][a-z0-9_]*, unique
     version: str
-    def routers(self) -> list[APIRouter]: ...          # mounted under /api/x/{name}/
-    def payers(self) -> list[Payer]: ...               # section 3
-    def output_modules(self) -> list[OutputModule]: ...# section 4
-    def entitlements(self) -> Entitlements | None: ... # section 5; at most one extension may supply it
-    def owned_models(self) -> list[type]: ...          # for the isolation registry, section 7
-    def migrations(self) -> str | None: ...            # path to its own Alembic directory
+    api: int                       # the EXTENSION_API it was built for
+    stores_project_data: bool      # section 11
+    def routers(self) -> list[APIRouter]: ...             # mounted under /api/x/{name}/
+    def features(self) -> frozenset[str]: ...             # short names; section 5
+    async def feature_states(self, user: UUID) -> Mapping[str, FeatureState]: ...
+    def messages(self) -> Mapping[str, Mapping[str, str]]: ...  # locale -> code -> text
+    def migrations(self) -> Path | None: ...              # its own Alembic directory
+    async def startup(self, core: Core) -> None: ...      # section 10
+    async def interrupt_project(
+        self, session: AsyncSession, owner: UUID, project_id: UUID
+    ) -> Sequence[UUID]: ...                              # section 11
 ```
 
-Tables of an extension are named `x_{name}_…` and are migrated by the extension's own Alembic branch with its own version table. An extension never alters a core table.
+Checked by the loader:
+
+- **Routes** are mounted only under `/api/x/{name}/`. The application-wide request checks (sign-in state, origin, forced password change) apply to them as to any route.
+- **Tables** are mapped on the core's `Base`, so the ownership guards see them, and are named `x_{name}_…`. After loading, every mapped table is either a core table or carries the prefix of a loaded extension.
+- **Migrations.** An extension's tables are migrated by its own Alembic directory with its own version table, `alembic_version_x_{name}`, after the core's. The core's Alembic environment ignores tables named `x_…`, so `alembic check` for the core gives the same answer with or without extensions. The launcher runs the core's upgrade and then each loaded extension's. An extension never alters a core table. As for the core, a downgrade is not supported.
+- **Messages.** Error codes of an extension start with `x.{name}.`. `messages()` must give the same keys for `en` and `zh-CN`, all with that prefix; they are merged into the server's messages at startup.
+
+Not in step 1: an extension cannot add a permission to `config/policy.yaml`. Its routes act for the signed-in user on that user's own data. Management routes wait for the hosted-service design.
 
 ## 3. Who pays for a call (`Payer`)
+
+Not built. Designed here, built when work on the hosted service starts (section 8, step 2). It joins the `Extension` protocol then, with a new `EXTENSION_API` number.
 
 Today every model call is paid with one of the user's own credentials. A payer is another source of credentials and a place to account for what was spent.
 
@@ -64,74 +117,177 @@ class Payer(Protocol):
         # called once, also for failed and interrupted actions (by the reaper)
 ```
 
-Rules:
+Rules, which the core's side of the interface must honour whatever a payer does:
+
 - The router, adapters, retry rules, IP pinning and metering stay in the core and are the same for every payer (`AGENTS.md` rule 2). A payer supplies credentials; it never makes a provider call itself.
-- **A payer never receives prompt or response text.** It receives the estimate (token and unit counts) and usage events (counts and cost). This is what lets the hosted service say that its billing code does not see manuscripts.
+- **A payer never receives prompt or response text.** It receives the estimate (token and unit counts) and usage events (counts and cost).
 - The core always writes its own usage records, for every payer, in nano-USD at the catalogue price, with unknown cost kept as unknown. What a payer charges its user is the payer's own ledger and is never written into core usage tables.
 - A credential returned by a payer is used for that call only and is never stored, logged or returned by any API.
 - `Estimate` is an upper bound from `max_tokens` and the context size, labelled approximate. The core computes it; it is also what the UI shows before an action starts.
+- `close` is called exactly once for every action that `open` accepted, also when the server restarts in the middle of one.
+
+To re-check against the router when this is cut: the router has since gained per-credential spending caps, the pending-call record written before a request is sent, and estimates for scene writing. The protocol above predates them.
 
 ## 4. Output modules
 
-`AGENTS.md` already requires each output to be a module that declares its inputs, the capability it needs and the format it produces. This section fixes the registration.
+`AGENTS.md` rule 10 requires each output to be a module that declares its inputs, the capability it needs and the format it produces. The core's registry (`app/outputs/`, described in `text-outputs.md` section 8) holds the two core modules, `novel` and `screenplay`, and is closed: its ids, inputs and file formats are fixed lists in the contract.
+
+**No extension registers an output module in step 1**, and `Extension` has no method for it. The first modules an extension brings (review, then storyboard) keep their own tables and routes and read the story through the core services of section 10. Whether a media module should also appear in the core's output registry, and what the contract then needs, is decided with the first media module, from what it actually reads. Until then:
+
+- A module's model calls go through `app/ai/` with a call context like any other action.
+- Capabilities beyond text (image, speech, video) are added to the core's model layer when the first module needs them; the adapter and the metering unit are core, the module is not.
+- `OutputInfo.feature` stays `None` for every core module.
+
+## 5. Features
+
+A **feature** is a named piece of an extension whose use the extension may limit. The core carries the vocabulary and one read endpoint, so that the shell can treat every extension alike. It carries nothing else: how a feature becomes limited or unlimited is entirely inside the extension and is not described in this repository.
 
 ```python
-class OutputModule(Protocol):
-    id: str                 # "novel", "screenplay" in core; extensions add their own
-    feature: str | None     # entitlement feature name; None for core modules (always)
-    inputs: frozenset[str]  # which parts of the story layer it reads
-    capabilities: frozenset[Capability]
-    produces: str           # media type or bundle format
-    async def run(self, ctx: OutputContext) -> None: ...
+type FeatureState = Allowed | Trial | Locked
+# Trial: remaining (int), limits (small JSON object the module interprets, or None)
+# Locked: reason (a short code)
 ```
 
-- A module reads the story through `OutputContext`, which is bound to one user and one project and exposes owner-scoped read services only. It never receives a database session it could use unscoped.
-- Its model calls go through `app/ai/` with a call context like any other action, so payer, metering and retry rules apply unchanged.
-- Capabilities beyond text (image, speech, video) are added to the core's model layer when the first module needs them; the adapter and metering unit are core, the module is not.
-- Core modules are registered the same way as extension modules, so the path is exercised without any extension.
-- `text-outputs.md` section 8 says what of this is built with the first two modules, and adds `formats` and `render` for a module that produces a file at once.
+- Feature names are published as `{extension}.{feature}`.
+- `GET /api/features` returns the state of every registered feature for the current user. It calls `feature_states` of each extension. If an extension raises, its features are reported `locked` with reason `unavailable` and the error class is logged.
+- An extension refuses a limited use with the core's error `feature.locked` (403, `params: {feature, reason}`), raised through one core helper so that the shape is the same everywhere.
+- **The core registers no feature names and never asks for a feature state on its own behalf.** This is how promise 2 of section 1 is kept. Tests assert it on both sides: no core route depends on the features module, and no core navigation entry names a feature.
+- **A state limits starting new work, never reading.** What a user has already produced stays readable and exportable in every state. An extension's read and export routes do not check feature states (section 7, rule 7).
 
-## 5. Entitlements
-
-Whether a user may use a feature that an extension registered.
-
-```python
-class Entitlements(Protocol):
-    async def state(self, user: UUID, feature: str) -> Allowed | Trial | Locked: ...
-    async def consume(self, user: UUID, feature: str, action_id: UUID) -> None: ...
-        # called once when an action using the feature succeeds; never for failed or interrupted ones
-```
-
-- `Trial` carries `remaining: int` and optional `limits` (a small JSON object the module itself interprets, for example a maximum length). `Locked` carries a `reason` code.
-- With no entitlements supplied, every registered feature is `Allowed`.
-- The core checks the state before starting an action that needs a feature and refuses with `feature.locked` (403, `params: {feature, reason}`). `GET /api/features` returns the state of every registered feature for the current user.
-- Feature names registered by extensions are namespaced `{extension}.{feature}`. **The core registers no feature names**, which is how promise 2 of section 1 is kept; a test asserts it.
-- How a feature becomes unlocked (plans, top-ups, contracts) is entirely inside the extension.
+Changed from the 2026-12-11 version: the core no longer defines `consume`, and no longer checks a feature before an extension's action. Both the module that is limited and the code that counts its uses live in the extension, so an interface between them in the core served nobody. What the core needs from them is the obligation in section 7, rule 8.
 
 ## 6. Organisations — not an extension point yet
 
 Teams need projects that several accounts can open. That changes who owns a row, which is `AGENTS.md` rule 3 and the centre of the isolation design. It is **not** to be added by an extension reaching around the ownership rules. It needs its own design in this repository (an organisation as an owner in its own right, explicit membership, and the isolation suite extended to cover it) before any code. Until then extensions must not share one user's creative content with another account by any means.
 
-Owner's decision, 2026-12-13: organisations are not built now, and nothing in ownership or metering is changed in preparation for them.
+Owner's decision, 2026-12-13: organisations are not built now, and nothing in ownership or metering is changed in preparation for them. Owner's decision, 2026-12-14: team features, when built, are offered through an extension; the ownership design they need still belongs here.
 
 ## 7. Rules every extension must follow
 
-1. `AGENTS.md` applies in full: no content in logs, all model calls through `app/ai/`, error envelope, locales, soft deletion, integer money.
-2. Every extension table that holds user data uses `OwnedMixin` and `OwnedRepository`, and is listed in `owned_models()`. The isolation suite and the route-completeness test are run in the extension's CI with the extension installed, and must pass with its routes and tables included.
+1. `AGENTS.md` applies in full: no content in logs, all model calls through `app/ai/`, error envelope, locales, soft deletion, integer money, append-only tables by the core's one mechanism.
+2. Every extension table that holds user data uses `OwnedMixin` and the core's repositories, with composite foreign keys to the core tables it points at. The isolation suite and the route-completeness test run in the extension's CI with the extension installed, and must pass with its routes and tables included (section 13).
 3. An extension adds no way for any account, including the operator's, to read another user's creative content.
-4. An extension never writes to core append-only tables except through the core's services, and never alters core tables.
-5. Routes are mounted only under `/api/x/{name}/`. An extension does not replace or wrap a core route.
-6. Anything about money in an extension (credits, top-ups) follows the constraints already recorded in `docs/tasks/backlog.md` under "Platform key pool and credits".
+4. An extension never writes to a core table except through the core's services, and never alters one.
+5. Routes are mounted only under `/api/x/{name}/`. An extension does not replace, wrap or intercept a core route, and adds no middleware.
+6. A payer follows section 3.
+7. **Reading and exporting what a user has made is never limited.** No feature state, and nothing else an extension decides, stops a user from reading or exporting results they already have.
+8. **A counted use is reserved before the work starts, confirmed only when the work succeeds, and released when it fails, is cancelled or is interrupted.** The check and the reservation happen in one transaction under a lock on that user, so concurrent requests cannot reserve the same use twice. `startup` releases reservations whose action is no longer running.
+9. An extension starts no background task of its own and calls no provider of its own (section 10).
 
 ## 8. Build order
 
-1. **Loader and surface** — entry-point discovery, router mounting, `GET /api/extensions`, `GET /api/features` with the `feature.locked` error, the isolation registry accepting extension models, and a tiny test extension under `server/tests/` that exercises all of it. **Built later than the frontend shell** (decided 2026-12-13; the earlier plan was to build the two together): it comes with the first thing that needs an extension, the hosted service or the first closed module. Nothing built in the current phase is an extension, so with the loader in place both endpoints would return empty lists. The frontend shell builds only two seams now, so that no screen changes when this step arrives: a navigation registry that core screens already use to register their entries, and a features hook that answers "nothing registered" from a constant and makes no request. Architect final review (first PR of a new layer).
-2. **Payer** — refactor the router's credential selection behind `Payer`, with `own_keys` as the only payer and no behaviour change; `actions.payer`; `Estimate`. Built when work on the hosted service starts. Architect final review (model layer).
-3. **Output module registry** — with the first core output module.
-4. **Organisations** — design first (section 6).
+1. **Loader and surface.** Everything in sections 2, 5, 10, 11, 12 and 13. Cut into three tasks in section 14. Architect final review.
+2. **First extension: review of written text**, in the private repository. In the core it needs the router's `avoid` and whatever slot on the scene screen its design asks for (section 12).
+3. **Payer** — refactor the router's credential selection behind `Payer`, with `own_keys` as the only payer and no behaviour change; `actions.payer`; `Estimate`. Built when work on the hosted service starts. Architect final review (model layer).
+4. **Media outputs** — the storyboard first. The core gains the capabilities they need in the model layer (section 4).
+5. **Organisations** — design first (section 6).
 
-## 9. Decisions confirmed by the owner (2026-12-11)
+The ledger and `guide` are core work and follow their own designs, not this order.
 
-- The open edition stays complete and AGPL; income comes from the hosted service (prepaid credits), from commercial agreements with business customers, and from closed production modules.
-- Prompts and genre lists stay in the core.
-- Trials and unlocking of closed modules exist only on the hosted service and are decided inside the extension.
+## 9. Decisions
+
+**By the owner, 2026-12-14** (this revision):
+
+- Everything merged stays in the core, free, AGPL and never locked. No code moves and history is not rewritten.
+- The manual story ledger will be built in the core.
+- Automatic checking, review by several AI reviewers, learning style and preferences, translation, every media output, credits, membership and payment, teams and the hosted operator's console are extensions.
+- Extensions are offered only on the official hosted service. The desktop package and the self-hosted open edition stay free and do not contain them.
+- The first extension is the review of written text.
+
+**By the owner, 2026-12-11**, still standing: the open edition stays AGPL; prompts and genre lists **of core tools** stay in the core.
+
+**By the architect, here**, for work the owner did not name one by one. Each follows the rule of section 1; the owner can move any of them, and moving one to the core later is always possible:
+
+- The AI crew (actors, director) is an extension, together with the review panel.
+- `guide` is core.
+- `verify_idea` and `verify_online` go with the reviewers; the model-layer parts of steps 7 and 8 are core.
+- Extraction is an extension; the ledger it fills is core.
+- Extensions keep their own prompts (section 10).
+- The core defines no interface for counting uses (section 5), and no output-module registration for extensions yet (section 4).
+- Extension screens are compiled into the hosted build from a folder that is empty here (section 12).
+
+## 10. What an extension builds on
+
+`startup(core)` is called once, after the core's own recovery of interrupted work and before the server accepts requests. `Core` gives the objects core routes already use: the read and write session factories, the model router (and through it metering), the runner and the settings. In `startup` an extension settles what a crash left open in its own tables: runs still marked running, and reservations (section 7, rule 8).
+
+**Background work.** A multi-call action of an extension runs on the core's runner (`app/services/runner.py`), exactly as the core's assist runs do: `POST` stores a run row and returns `202`, `spawn` runs the coroutine, the coroutine opens short transactions for status and results and holds none across a provider call. Stop, cancel and orderly shutdown are the runner's. An extension creates no `asyncio` task of its own.
+
+**Progress.** The core's long actions are polled today, with progress kept in the runner. An extension does the same. When the core moves progress to SSE it will be one mechanism for both; an extension does not open an event stream of its own before that.
+
+**Model calls.** Only through the router in `app/ai/`, inside an action opened with the core's metering, with a call context naming the user, the action, the project and a role. An extension's roles are named `x.{name}.…`; a role the catalogue does not map falls back to the tier, and the operator maps it in `config/models.yaml` like any other. The provider-SDK import ban applies to an extension's code unchanged. Failover, the rule against sending a billed request twice, spending caps and usage records are the core's and cannot be configured by an extension.
+
+**Prompts.** An extension keeps its prompts in its own package, as versioned files in the format the core uses (a `version:` header line), reads them with its own loader, and records on each run the versions it used. The core's prompt directory is for core tools only.
+
+**Reading the story.** An extension reads projects, scenes, versions, cards and outline through the core's repositories and services, scoped to the signed-in owner. These are the core's internal modules, not a published API: they can change with any core commit, which is why an extension is pinned to one core commit and runs the core's suite against it (section 13). A service that an extension needs and that would be unsafe to call directly gets a named entry here when the need arises; none is needed for step 1.
+
+## 11. Projects: deletion, export, import
+
+**Deletion.** A project is soft-deleted and its rows stay (`AGENTS.md` rule 9). An extension's rows under it stay too. They are reached through the core's project scoping, so they read as missing while the project is deleted and return when it is restored; an extension writes no deletion logic for them. For work in progress, the core's project deletion calls `interrupt_project` of each extension in the deleting transaction: the extension marks its running runs of that project as interrupted and returns their ids, and the core stops them on the runner, as it does for assist runs.
+
+**Erasure.** Where an extension stores text derived from the author's work (findings that quote a scene, a translation), it offers erasure of that text in the way the core does for runs and versions: the content is wiped and the row stays.
+
+**The project bundle is the core's format and carries core data only.** Format version 3 is unchanged. An extension's results are not written into a bundle and a bundle is never refused or altered because an extension is installed, so a bundle made on any edition imports on any edition.
+
+- An extension that keeps results per project sets `stores_project_data` and offers its own export of them, in a form a person can read without the extension (rule 7).
+- When any loaded extension sets it, the core's transfer screen adds one fixed sentence: results made by add-on features are not in the project file and are exported from their own screens.
+- A project imported from a bundle starts with no extension data. The original project keeps its own.
+
+Carrying extension data inside the bundle (an `extensions` map, a new format version, and the question of what an edition without the extension does with it) is left until a module's results are something an author needs to move between projects. Deciding it now would be guessing.
+
+## 12. Frontend
+
+An extension's screens are **compiled into the web app at build time, from a folder that is empty in this repository.** There is no runtime loading of script.
+
+- `web/src/extensions/` holds one README here. Everything else under it is git-ignored, and a core test fails if anything else is tracked there.
+- A build that includes an extension is made outside this repository: check out the core at the pinned commit, copy the extension's web folder to `web/src/extensions/{name}/`, and run the core's ordinary commands (`lint`, `type-check`, `test`, `build`). The extension's code is then checked by the same TypeScript settings, ESLint rules and locale tests as a core feature. The core's own builds, the Windows package included, check out this repository only and so contain no extension code.
+- **Registration.** `register-features.ts` also globs `./extensions/*/**/*.route.tsx`. An extension registers routes, navigation entries and header actions through the shell's existing registries. Its routes live under `/p/:project/x/{name}/…` and `/me/x/{name}/…`.
+- **Copy.** Its locale files are `extensions/{name}/locales/{en,zh-CN}/x-{name}*.json`, loaded by the same glob mechanism as core namespaces and held to the same rule: every key in both languages.
+- **Imports.** An extension imports from `api`, `shell` and `shared`, like a feature, and never from `features/`. Nothing in the core imports from `extensions/`. ESLint enforces both.
+- **Typed API.** The extension generates the types of its own routes from the server with the extension installed, keeps them in its folder, and gets a client for them from a factory in `api/` that shares the core client's sign-in, error and locale handling. The core's `openapi.json` and `schema.d.ts` are generated with no extension installed.
+- **Features hook.** `useFeatures()` reads `GET /api/features` once per session, and only when a registered navigation entry or route names a feature. The core registers none, so the public build still makes no request.
+- **Navigation.** An entry that names a feature is shown when the server reports that feature in any state, `locked` included, and hidden when the server does not know it. This replaces today's rule of hiding locked entries, which would hide results the user is entitled to read (section 5).
+- **Inside core screens.** Step 1 gives an extension its own pages, navigation entries and header actions. A place inside a core screen (for example beside a scene's text) is added to the shell as one named registry at a time, when a module's design asks for it. A core screen renders nothing where no extension has registered.
+
+Considered and not taken: loading an extension's script at run time from the server (two copies of React to reconcile, a content-security policy to loosen, no shared type check, and a path by which a database or server setting loads code); publishing the core web app as a library that the extension builds against (it would turn the shell's internals into a public API to keep stable). Copying into the tree costs one copy step and gives one build, one type check and one set of rules.
+
+## 13. Versions and tests
+
+- **One number.** The core holds `EXTENSION_API`, an integer raised whenever the `Extension` protocol or a rule the loader checks changes incompatibly. An extension states the number it was built for; a mismatch stops the server at start.
+- **One pin.** Everything else an extension uses is internal to the core (section 10). So an extension's repository pins **one core commit**, builds and tests against exactly that commit, and the hosted service deploys the pair. Moving the pin is a change like any other in that repository, with the suites below run on it.
+- **Database.** On upgrade the core's migrations run first, then each extension's.
+- **The core's suites with an extension installed.** The isolation registry and the route allow-list are built from the core's entries plus entries contributed through the entry-point group `inkstage.extension_tests`. With none installed that group is empty and the core's CI is unchanged. With an extension installed, the generic tests cover its tables and routes with no copy of them in the extension: every owned model is registered, every route is exercised or allow-listed, cross-owner reads answer 404, owned foreign keys are composite, append-only triggers match the model metadata, and the SQL guards hold.
+- A sample extension under `server/tests/` exercises the loader, the checks of section 2 and the contribution path. It is loaded by the tests through the loader's own entry; it is not installed and not shipped.
+
+## 14. Step 1 as tasks
+
+Three tasks, in this order. The coordinator writes the task files. All three get an architect final review: the first is the first PR of a new layer, the second changes migrations and the isolation suite, the third changes the shell.
+
+### E1 — Loader and surface (backend)
+
+Scope: a package `app/extensions/` with the protocol, `EXTENSION_API`, `FeatureState`, entry-point discovery and the checks of section 2 for names, routes and messages; mounting under `/api/x/{name}/`; merging messages; `startup(core)` called after the core's recovery; `GET /api/extensions`; `GET /api/features`; the error `feature.locked` with its helper and both locale entries; the sample extension under `server/tests/` with one route that touches no table and one feature.
+
+Tests: no extension gives two empty answers and an unchanged route list; the sample is listed, its route answers under the prefix and is refused without sign-in; a wrong `api`, a duplicate name, a route outside the prefix, a message without the prefix or missing in one language each stop the start with a clear error; a raising `feature_states` reports `locked / unavailable` and logs no content; `feature.locked` has the standard envelope in both languages; no core route depends on the features module.
+
+Acceptance: the core's CI passes with no extension installed and no test skipped; OpenAPI exported for the web app is unchanged.
+
+Out of scope: tables, migrations, the frontend, `Payer`, output modules.
+
+### E2 — Extension data (backend)
+
+Scope: the table-name check; the core's Alembic environment ignoring `x_…` tables; running an extension's migrations with its own version table from the CLI and from the launcher, after the core's; `inkstage.extension_tests` contributions to the isolation registry and the route allow-list; `interrupt_project` called from project deletion; `stores_project_data` in `GET /api/extensions`. The sample extension gains one owned project-child table with a route and a tiny run.
+
+Tests: `alembic check` for the core passes with the sample loaded; the sample's migration creates its table on SQLite and PostgreSQL under its own version table and a second start changes nothing; the generic isolation, completeness, composite-key and guard tests pass with the sample's table and routes and **fail** when its registry entry is removed; an unprefixed table stops the start; deleting a project interrupts the sample's run, and its rows read as missing until the project is restored; exporting a project with sample rows gives a version 3 bundle without them, and that bundle imports.
+
+Acceptance: both databases green; the launcher's upgrade and backup paths behave as before with no extension.
+
+Out of scope: any service for writing core tables from an extension; bundle changes.
+
+### E3 — Extension screens (frontend)
+
+Scope: `web/src/extensions/` with its README and ignore rule; the two globs (routes, locales) and the namespace rule; the ESLint boundaries; the client factory for an extension's own path types; `useFeatures()` reading the endpoint under the condition of section 12; the navigation rule; `feature.locked` in the shell's error handling; the sentence on the transfer screen; a sample overlay kept under the web tests and copied in by the tests that need it.
+
+Tests: with the folder empty, no request to `/api/features`, no extension chunk in the build, and no core entry names a feature; nothing but the README is tracked under `extensions/`; with the sample overlay, its route renders, its entry shows for `allowed`, `trial` and `locked` and hides when the feature is unknown, its copy appears in both languages, and a missing key fails the locale test; an import from `features/` in the overlay and an import of `extensions/` from the core each fail lint; the transfer sentence appears only when the server reports stored project data.
+
+Acceptance: `lint`, `type-check`, `test` and `smoke` pass with the folder empty; against a server without extensions the built app behaves as before.
+
+Out of scope: any slot inside a core screen; any real extension screen.
