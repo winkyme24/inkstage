@@ -532,6 +532,7 @@ async def test_legacy_bundle_still_imports(app, configured, format_version):
         assert "output_layouts" not in result.counts
 
 
+@pytest.mark.usefixtures("core_migration_db")
 async def test_output_migration_preserves_existing_scene_choices(
     app, configured, settings
 ):
@@ -566,6 +567,7 @@ async def test_output_migration_preserves_existing_scene_choices(
         )
 
 
+@pytest.mark.usefixtures("core_migration_db")
 async def test_output_migration_refuses_to_drop_new_layout_data(
     app, configured, settings
 ):

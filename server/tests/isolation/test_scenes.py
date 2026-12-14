@@ -735,6 +735,7 @@ async def test_deleted_outline_link_does_not_delete_the_scene(app, client, confi
         assert await store.scene_ids(UUID(identifier)) == [scene.id]
 
 
+@pytest.mark.usefixtures("core_migration_db")
 async def test_scene_migration_round_trip_with_data(app, configured, settings, engine):
     from asyncio import to_thread
 

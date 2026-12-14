@@ -31,6 +31,8 @@ from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_assist import project
 from tests.test_identities import login
 
+pytestmark = pytest.mark.usefixtures("core_migration_db")
+
 
 async def test_0013_adds_and_drops_equivalence_without_changing_saved_runs(
     client: AsyncClient, configured: Configured, engine: AsyncEngine

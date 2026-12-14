@@ -63,6 +63,7 @@ async def test_sqlite_replace_guards_cover_all_unique_keys(engine: AsyncEngine) 
         await assert_all_replace_guards_cover_unique_keys(connection)
 
 
+@pytest.mark.usefixtures("core_migration_db")
 async def test_sqlite_replace_guard_check_detects_missing_key(
     engine: AsyncEngine,
 ) -> None:
@@ -87,6 +88,7 @@ async def test_sqlite_replace_guard_check_detects_missing_key(
         await assert_all_replace_guards_cover_unique_keys(connection)
 
 
+@pytest.mark.usefixtures("core_migration_db")
 async def test_metering_indexes_are_reversible(engine: AsyncEngine) -> None:
     migration = import_module("app.db.migrations.versions.0019_usage_indexes")
 

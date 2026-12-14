@@ -351,7 +351,8 @@ async def test_registration_is_lifespan_local_and_preserves_web_fallback(
         assert path not in app.openapi()["paths"]
 
 
-def test_core_routes_have_no_extension_dependencies(app: FastAPI) -> None:
+def test_core_routes_have_no_extension_dependencies(settings: Settings) -> None:
+    app = main.create_app(settings, extensions=())
     for route in iter_route_contexts(app.routes):
         if route.path in {"/api/extensions", "/api/features"}:
             continue

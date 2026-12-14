@@ -86,8 +86,10 @@ jobs:
               tests/test_api.py::test_openapi_cli_exports_named_api_types \
               tests/test_extension_loader.py tests/isolation/test_extension_data.py \
               tests/isolation/test_isolation.py tests/isolation/test_append_only_keys.py \
-              tests/isolation/test_assist_migration.py::test_0013_adds_and_drops_equivalence_without_changing_saved_runs \
-              tests/isolation/test_assist_migration.py::test_0014_restores_a_subtree_deleted_before_trash_metadata \
+              tests/isolation/test_undo_guards.py::test_undo_classification_accounts_for_live_references \
+              tests/isolation/test_payer.py::test_payer_ledger_isolation \
+              tests/isolation/test_assist_migration.py \
+              tests/isolation/test_scenes.py::test_scene_migration_round_trip_with_data \
               tests/isolation/test_manuscript_import.py::test_manuscript_receipts_migrate_with_history_and_stay_out_of_bundles \
               tests/isolation/test_manuscript_reader.py::test_unsupported_or_incomplete_files
           fi
