@@ -21,74 +21,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/auth/login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Login */
-        post: operations["login_api_auth_login_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/auth/logout": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Logout */
-        post: operations["logout_api_auth_logout_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/auth/me": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Me */
-        get: operations["me_api_auth_me_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/auth/password": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Change Password */
-        post: operations["change_password_api_auth_password_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/current-user": {
         parameters: {
             query?: never;
@@ -157,7 +89,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/me": {
+    "/api/local/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change Password */
+        put: operations["change_password_api_local_password_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local/session": {
         parameters: {
             query?: never;
             header?: never;
@@ -166,12 +115,81 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Exchange */
+        post: operations["exchange_api_local_session_post"];
+        /** Close Session */
+        delete: operations["close_session_api_local_session_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local/session/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unlock */
+        post: operations["unlock_api_local_session_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Local Settings */
+        get: operations["local_settings_api_local_settings_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Update Profile */
-        patch: operations["update_profile_api_me_patch"];
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local/settings/locale": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change Locale */
+        put: operations["change_locale_api_local_settings_locale_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local/setup-complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Complete Setup */
+        post: operations["complete_setup_api_local_setup_complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/me/credentials": {
@@ -1319,23 +1337,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/setup": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Setup */
-        post: operations["setup_api_setup_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1834,11 +1835,26 @@ export interface components {
             /** Display Name */
             display_name: string;
             /**
+             * First Run
+             * @default false
+             */
+            first_run: boolean;
+            /**
              * Id
              * Format: uuid
              */
             id: string;
             locale: components["schemas"]["Locale"];
+            /**
+             * Password Change Required
+             * @default false
+             */
+            password_change_required: boolean;
+            /**
+             * Start Password Set
+             * @default false
+             */
+            start_password_set: boolean;
         };
         /** DeletedEntityOutput */
         DeletedEntityOutput: {
@@ -2275,6 +2291,11 @@ export interface components {
         EpisodeWord: "集" | "none";
         /** @enum {string} */
         EstimateSource: "scene_calls" | "outline_runs";
+        /** ExchangeInput */
+        ExchangeInput: {
+            /** Token */
+            token: string;
+        };
         ExplanatoryText: string;
         /** @enum {string} */
         ExportFormat: "markdown" | "bundle";
@@ -2876,8 +2897,26 @@ export interface components {
             reason: components["schemas"]["Reason"];
         };
         LocalCard: string;
+        /** LocalSettings */
+        LocalSettings: {
+            /** Network Enabled */
+            network_enabled: boolean;
+            /** Password Change Required */
+            password_change_required: boolean;
+            /** Password Set */
+            password_set: boolean;
+        };
         /** @enum {string} */
         Locale: "en" | "zh-CN";
+        /** LocaleChange */
+        LocaleChange: {
+            locale: components["schemas"]["Locale"];
+        };
+        /** LockOutput */
+        LockOutput: {
+            /** Challenge */
+            challenge?: string | null;
+        };
         /** Locked */
         Locked: {
             /** Reason */
@@ -2887,13 +2926,6 @@ export interface components {
              * @enum {string}
              */
             state: "locked";
-        };
-        /** LoginInput */
-        LoginInput: {
-            /** Email */
-            email: string;
-            /** Password */
-            password: string;
         };
         /** @enum {string} */
         ManuscriptEncoding: "utf-8" | "utf-16" | "utf-16-le" | "utf-16-be" | "gb18030" | "big5";
@@ -2968,12 +3000,12 @@ export interface components {
         /** MetaResponse */
         MetaResponse: {
             default_locale: components["schemas"]["Locale"];
+            /** Network Password */
+            network_password: boolean;
             /** Official Prices As Of */
             official_prices_as_of?: string | null;
             /** Public Url */
             public_url: string | null;
-            /** Setup Required */
-            setup_required: boolean;
             /** Supported Locales */
             supported_locales: components["schemas"]["Locale"][];
             /** Version */
@@ -3356,12 +3388,12 @@ export interface components {
             /** Unselected Adaptations */
             unselected_adaptations?: string[];
         };
-        /** PasswordInput */
-        PasswordInput: {
+        /** PasswordChange */
+        PasswordChange: {
             /** Current Password */
-            current_password: string;
+            current_password?: string | null;
             /** New Password */
-            new_password: string;
+            new_password?: string | null;
         };
         /** @enum {string} */
         PendingCallStatus: "pending" | "unresolved";
@@ -3486,12 +3518,6 @@ export interface components {
             "text.fast"?: string | null;
             /** Text.Strong */
             "text.strong"?: string | null;
-        };
-        /** ProfileInput */
-        ProfileInput: {
-            /** Display Name */
-            display_name?: string | null;
-            locale?: components["schemas"]["Locale"] | null;
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -3669,11 +3695,6 @@ export interface components {
         };
         /** @enum {string} */
         Rigour: "high" | "medium" | "low";
-        /**
-         * Role
-         * @enum {string}
-         */
-        Role: "admin" | "super_admin" | "operator" | "user";
         RuleText: string;
         /** RunCreate */
         RunCreate: {
@@ -4450,17 +4471,22 @@ export interface components {
             unfinished: boolean;
         };
         Sentence: string;
-        /** SetupInput */
-        SetupInput: {
-            /** Display Name */
-            display_name: string;
-            /** Email */
-            email: string;
-            locale: components["schemas"]["Locale"];
-            /** Password */
-            password: string;
-            /** Token */
-            token: string;
+        /** SessionOutput */
+        SessionOutput: {
+            /** Challenge */
+            challenge?: string | null;
+            /**
+             * Password Change Required
+             * @default false
+             */
+            password_change_required: boolean;
+            /** Session Key */
+            session_key?: string | null;
+            /**
+             * Show Adopted Password
+             * @default false
+             */
+            show_adopted_password: boolean;
         };
         ShortNote: string;
         ShortText: string;
@@ -4627,6 +4653,16 @@ export interface components {
         };
         /** @enum {string} */
         Unit: "token_in" | "token_cache_write" | "token_cache_read" | "token_out";
+        /** UnlockInput */
+        UnlockInput: {
+            /** Challenge */
+            challenge?: string | null;
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
+        };
         /** Usage */
         Usage: {
             /**
@@ -4771,22 +4807,6 @@ export interface components {
             unit: components["schemas"]["Unit"];
             /** Unit Price Per Million */
             unit_price_per_million: string | null;
-        };
-        /** UserOutput */
-        UserOutput: {
-            /** Display Name */
-            display_name: string;
-            /** Email */
-            email: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            locale: components["schemas"]["Locale"];
-            /** Must Change Password */
-            must_change_password: boolean;
-            role: components["schemas"]["Role"];
         };
         /** ValidationError */
         ValidationError: {
@@ -4971,108 +4991,6 @@ export interface operations {
             };
         };
     };
-    login_api_auth_login_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LoginInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserOutput"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    logout_api_auth_logout_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    me_api_auth_me_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserOutput"];
-                };
-            };
-        };
-    };
-    change_password_api_auth_password_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PasswordInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     current_user_api_current_user_get: {
         parameters: {
             query?: never;
@@ -5157,7 +5075,7 @@ export interface operations {
             };
         };
     };
-    update_profile_api_me_patch: {
+    change_password_api_local_password_put: {
         parameters: {
             query?: never;
             header?: never;
@@ -5166,7 +5084,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProfileInput"];
+                "application/json": components["schemas"]["PasswordChange"];
             };
         };
         responses: {
@@ -5176,7 +5094,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserOutput"];
+                    "application/json": components["schemas"]["LocalSettings"];
                 };
             };
             /** @description Validation Error */
@@ -5187,6 +5105,172 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    exchange_api_local_session_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExchangeInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_session_api_local_session_delete: {
+        parameters: {
+            query?: {
+                lock?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LockOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unlock_api_local_session_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnlockInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    local_settings_api_local_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalSettings"];
+                };
+            };
+        };
+    };
+    change_locale_api_local_settings_locale_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocaleChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    complete_setup_api_local_setup_complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -8459,39 +8543,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Writing"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    setup_api_setup_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetupInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserOutput"];
                 };
             };
             /** @description Validation Error */

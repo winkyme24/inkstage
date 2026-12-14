@@ -52,7 +52,7 @@ from app.db.session import make_session_factory
 from app.main import create_app
 from app.services.credentials import CredentialRepository
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
+from tests.test_identities import login
 
 SAMPLE = TextRequest(
     messages=[Message(role="user", content="Invented sample")], max_tokens=32

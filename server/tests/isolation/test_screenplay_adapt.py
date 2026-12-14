@@ -10,7 +10,6 @@ from app.core.config import SERVER_DIR
 from app.services.output_data import LayoutMark, ScreenplayLayoutSettings
 from app.services.output_layouts import OutputLayouts
 from app.services.screenplay_reader import read_screenplay
-from tests.accounts.test_auth import login
 from tests.isolation.test_assist import PREFIX, terminal
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_assist import project as create_project
@@ -23,6 +22,7 @@ from tests.isolation.test_scene_generation import (
     setup,
 )
 from tests.isolation.test_scenes import writer
+from tests.test_identities import login
 
 
 def test_reader_classifies_without_discarding_any_line():

@@ -15,8 +15,8 @@ from app.ai.router import AiRouter
 from app.ai.types import TextAdapter
 from app.core.config import Settings
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
 from tests.test_ai_adapters import documented_payload, documented_usage
+from tests.test_identities import login
 
 ResponseCase = Literal["finish", "overflow", "parse", "invalid_count", "valid"]
 

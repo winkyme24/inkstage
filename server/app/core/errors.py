@@ -27,6 +27,7 @@ def error_message(
 def error_response(request: Request, error: AppError) -> JSONResponse:
     return JSONResponse(
         status_code=error.status,
+        headers=error.headers,
         content={
             "error": {
                 "code": error.code,

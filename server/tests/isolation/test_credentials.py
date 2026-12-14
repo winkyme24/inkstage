@@ -19,7 +19,7 @@ from app.db.models import AuditLog, Credential
 from app.db.session import make_session_factory
 from app.services.credentials import CredentialRepository, decrypt_key
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
+from tests.test_identities import login
 
 
 async def test_credential_lifecycle(

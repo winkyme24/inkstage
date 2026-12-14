@@ -17,8 +17,6 @@ LEGACY_ACCOUNT_READS = {
     "core/audit.py": {"actor.role", "viewer.role"},
     # The existing account management policy and require() still use role rank.
     "core/permissions.py": {"actor.role", "target.role"},
-    # The launcher still finds the admin and displays their sign-in identifier.
-    "launch.py": {"User.email", "User.role"},
     # CLI and setup still find accounts by email and enforce admin uniqueness.
     "services/accounts.py": {"User.email", "User.role"},
 }

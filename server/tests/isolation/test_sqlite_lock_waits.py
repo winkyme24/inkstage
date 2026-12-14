@@ -22,7 +22,7 @@ from app.db import session as database
 from app.db.models import User
 from app.db.session import SessionDependency, make_session_factory, write_session
 from app.services.projects import project_repository
-from tests.accounts.conftest import SAMPLE_PASSWORD, AccountFactory
+from tests.accounts.conftest import AccountFactory
 from tests.isolation.test_adoption import item_path, make_node, proposal
 from tests.isolation.test_assist import ADOPTIONS, BODY, PREFIX, enqueue, terminal
 from tests.isolation.test_assist import configured as configured
@@ -119,10 +119,10 @@ async def test_forty_writers_share_one_sqlite_file(
             headers={"Origin": "http://127.0.0.1:8000"},
         ) as separate:
             response = await separate.post(
-                "/api/auth/login", json={"email": email, "password": SAMPLE_PASSWORD}
+                "/api/local/test-session", json={"email": email}
             )
             if response.is_success:
-                assert (await separate.get("/api/auth/me")).status_code == 200
+                assert (await separate.get("/api/current-user")).status_code == 200
             return response
 
     bundle = empty_bundle()
@@ -226,7 +226,9 @@ async def test_lock_wait_expires_with_localized_error_and_clean_retry(
     if engine.dialect.name != "sqlite":
         pytest.skip("SQLite write contention")
     owner, project, _, _ = configured
-    assert (await client.patch("/api/me", json={"locale": "zh-CN"})).status_code == 200
+    assert (
+        await client.put("/api/local/settings/locale", json={"locale": "zh-CN"})
+    ).status_code == 204
     monkeypatch.setattr(database, "SQLITE_BUSY_MS", 80)
     monkeypatch.setattr(database, "SQLITE_REQUEST_SECONDS", 0.25)
     factory = (
@@ -339,7 +341,7 @@ async def test_route_cannot_write_with_the_read_dependency(
     app: FastAPI, client: AsyncClient, configured: Configured, engine: AsyncEngine
 ) -> None:
     owner, _, _, _ = configured
-    original = (await client.get("/api/auth/me")).json()["display_name"]
+    original = (await client.get("/api/current-user")).json()["display_name"]
 
     @app.post("/api/test/read-session-write")
     async def invalid_write(session: SessionDependency) -> None:
@@ -368,7 +370,7 @@ async def test_route_cannot_write_with_the_read_dependency(
     assert errors == [
         sqlite3.SQLITE_READONLY if engine.dialect.name == "sqlite" else "25006"
     ]
-    assert (await client.get("/api/auth/me")).json()["display_name"] == original
+    assert (await client.get("/api/current-user")).json()["display_name"] == original
 
 
 async def test_nested_request_and_factory_writes_fail_without_waiting(

@@ -43,7 +43,7 @@ from app.core.crypto import master_keyring
 from app.core.download_tickets import DownloadTickets
 from app.core.errors import install_error_handlers
 from app.core.i18n import load_messages
-from app.core.identity.email import EmailIdentity
+from app.core.identity.local import LocalOwner, LocalStartupError
 from app.core.permissions import load_policy
 from app.core.request_protections import RequestProtections, protect_access_log
 from app.core.security import LoginThrottle, Passwords
@@ -65,6 +65,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     extensions: tuple[LoadedExtension, ...] | None = None,
+    local_owner: LocalOwner | None = None,
 ) -> FastAPI:
     configured = settings if settings is not None else Settings()
     web_dir = configured.web_dir
@@ -148,12 +149,20 @@ def create_app(
                             pending[0].name,
                             "are pending. Run python -m app.cli migrate.",
                         )
-                has_runs, has_pending = await connection.run_sync(
+                has_users, has_runs, has_pending = await connection.run_sync(
                     lambda conn: (
+                        inspect(conn).has_table("users"),
                         inspect(conn).has_table("assist_runs"),
                         inspect(conn).has_table("model_call_pending"),
                     )
                 )
+            if local_owner is None and not any(
+                item.identity is not None for item in loaded
+            ):
+                if has_users:
+                    await identity.initialize(write)
+                elif configured.local_network:
+                    raise LocalStartupError("network_password")
             if has_runs or has_pending:
                 async with write.begin() as session:
                     owners = (await session.scalars(select(User.id))).all()
@@ -193,7 +202,7 @@ def create_app(
     application.state.settings = configured
     application.state.messages = load_messages()
     application.state.extensions = ()
-    identity = EmailIdentity()
+    identity = local_owner if local_owner is not None else LocalOwner(configured)
     application.state.identity = identity
     application.state.manuscript_key = token_bytes(32)
     application.state.manuscript_uploads = Semaphore(4)

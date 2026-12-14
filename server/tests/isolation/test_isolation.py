@@ -42,7 +42,7 @@ from app.db.models import (
 from app.db.session import make_session_factory
 from app.services.projects import project_children, project_repository
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
+from tests.test_identities import login
 
 from .registry import Resource, extension_contributions
 from .test_assist import ASSIST_REGISTRY, ASSIST_ROUTES
@@ -153,15 +153,16 @@ ROUTE_ALLOW_LIST = {
     ("GET", "/api/extensions"): "Installed extensions and their feature names only.",
     ("GET", "/api/features"): "Feature states for the signed-in account only.",
     ("GET", "/api/health"): "Platform and database health only.",
-    ("GET", "/api/meta"): "Public configuration and account existence only.",
+    ("GET", "/api/meta"): "Public configuration only.",
     ("GET", "/api/current-user"): "Current user's identity and locale only.",
-    ("POST", "/api/setup"): "First account and session creation.",
     ("GET", "/api/model-presets"): "Shared read-only provider suggestions.",
-    ("POST", "/api/auth/login"): "Account identity and session creation.",
-    ("GET", "/api/auth/me"): "Current account identity only.",
-    ("POST", "/api/auth/logout"): "Ends the current session.",
-    ("POST", "/api/auth/password"): "Updates the current account's password.",
-    ("PATCH", "/api/me"): "Updates current account preferences.",
+    ("POST", "/api/local/session"): "Launcher handoff.",
+    ("POST", "/api/local/session/password"): "Start password verification.",
+    ("DELETE", "/api/local/session"): "Ends the current session.",
+    ("GET", "/api/local/settings"): "Start password and listener state.",
+    ("PUT", "/api/local/settings/locale"): "Owner interface language.",
+    ("PUT", "/api/local/password"): "Updates the start password.",
+    ("POST", "/api/local/setup-complete"): "Records completion of first run.",
     ("GET", "/api/outputs"): "Returns only registered output modules and formats.",
     ("GET", "/openapi.json"): "Public API schema.",
     ("GET", "/docs"): "Public Swagger documentation.",
@@ -242,6 +243,13 @@ def assert_route_coverage(app: FastAPI) -> None:
         covered.update(history.routes)
     assert not ROUTE_ALLOW_LIST.keys() & contributions.route_allow_list.keys()
     exempt = ROUTE_ALLOW_LIST.keys() | contributions.route_allow_list.keys()
+    if ("POST", "/api/local/test-session") in actual:
+        # The installed test identity replaces the personal session routes.
+        exempt = {
+            (method, path)
+            for method, path in exempt
+            if not path.startswith("/api/local/")
+        } | {("POST", "/api/local/test-session"), ("PUT", "/api/local/settings/locale")}
     assert not covered & exempt, "Isolation-covered routes must not be exempt"
     uncovered = actual - covered - exempt
     assert not uncovered, f"Uncovered routes: {sorted(uncovered)}"

@@ -1,3 +1,4 @@
+import { openSmokeSession } from "./support/smoke-session";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
@@ -76,18 +77,12 @@ for (const locale of ["en", "zh-CN"] as const) {
   ] as const) {
     const name = `${locale}-${width}x${height}`;
     test(`uses the idea pool against SQLite at ${name}`, async ({ page }) => {
-      const email = process.env.INKSTAGE_SMOKE_EMAIL;
-      const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-      if (!email || !password)
-        throw new Error("Smoke account was not configured.");
       const text = labels[locale];
+      await expect(await openSmokeSession(page)).toBeOK();
       await expect(
-        await page.request.post("/api/auth/login", {
-          data: { email, password },
+        await page.request.put("/api/local/settings/locale", {
+          data: { locale },
         }),
-      ).toBeOK();
-      await expect(
-        await page.request.patch("/api/me", { data: { locale } }),
       ).toBeOK();
       const project = await page.request.post("/api/projects", {
         data: {
@@ -197,7 +192,9 @@ for (const locale of ["en", "zh-CN"] as const) {
         ).toBeVisible();
         expect(violations).toEqual([]);
       } finally {
-        await page.request.patch("/api/me", { data: { locale: "en" } });
+        await page.request.put("/api/local/settings/locale", {
+          data: { locale: "en" },
+        });
       }
     });
   }

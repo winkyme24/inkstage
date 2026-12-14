@@ -18,6 +18,7 @@ import { AccountPage } from "../../shared/ScreenLayout";
 import { useApi } from "../../shell/api-context";
 import { forgetProject, projectPath } from "../../shell/last-project";
 import { useSignedInUser } from "../../shell/user-context";
+import { requestBrowserDownload } from "../transfer/public";
 import { visibleError } from "./form";
 import { writingLanguageName } from "./languages";
 import { projectListKeys } from "./keys";
@@ -466,26 +467,10 @@ function ProjectDeletionDialog({
     setExporting(true);
     setError(undefined);
     try {
-      const { data, response } = await api.GET(
-        "/api/projects/{project_id}/export",
-        {
-          params: {
-            path: { project_id: project.id },
-            query: { format: "bundle" },
-          },
-          parseAs: "blob",
-        },
-      );
-      if (!data) return;
-      const url = URL.createObjectURL(data);
-      const download = document.createElement("a");
-      download.href = url;
-      download.download =
-        response.headers
-          .get("Content-Disposition")
-          ?.match(/filename="([^"]+)"/u)?.[1] ?? "inkstage-project.json";
-      download.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await requestBrowserDownload(api, project.id, {
+        format: "bundle",
+        scope: "project",
+      });
     } catch (failure) {
       setError(visibleError(failure)?.message);
     } finally {

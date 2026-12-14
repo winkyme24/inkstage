@@ -1,7 +1,6 @@
 import type { ComponentType } from "react";
 import { matchRoutes } from "react-router";
 import type { User } from "./session-types";
-import type { SetupToken } from "./setup-token";
 
 interface ShellRoute {
   path: string;
@@ -14,18 +13,14 @@ type HeaderProps = { projectId?: string };
 const headerStatuses = new Map<string, ComponentType<HeaderProps>>();
 
 export interface SetupScreenProps {
-  user: User | null;
-  token: SetupToken;
-  accountReady: (user: User) => Promise<void>;
-  returnToSignIn: () => Promise<void>;
-  dismissOffer: () => void;
+  user: User;
+  finish: () => Promise<void>;
 }
 
 let setup:
   | {
       path: "/setup";
       Screen: ComponentType<SetupScreenProps>;
-      Offer: ComponentType<{ dismiss: () => void }>;
       AccountHint: ComponentType<{ fallback: string }>;
     }
   | undefined;

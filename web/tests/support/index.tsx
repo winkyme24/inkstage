@@ -19,12 +19,17 @@ export const account = {
   display_name: "Test Writer",
   role: "user",
   locale: "en",
-  must_change_password: false,
-} satisfies components["schemas"]["UserOutput"];
+  password_change_required: false,
+  first_run: false,
+  start_password_set: true,
+} satisfies components["schemas"]["CurrentUserOutput"] & {
+  email: string;
+  role: string;
+};
 
 export const meta = {
   version: "0.1.0",
-  setup_required: false,
+  network_password: false,
   public_url: "http://127.0.0.1:8765",
   supported_locales: ["en", "zh-CN"],
   default_locale: "en",
@@ -79,6 +84,13 @@ export const server = setupServer(
   http.get(url("/api/meta"), () => HttpResponse.json(meta)),
   http.get(url("/api/current-user"), () =>
     error(401, "auth.authentication_required"),
+  ),
+  http.get(url("/api/local/settings"), () =>
+    HttpResponse.json({
+      password_set: false,
+      password_change_required: false,
+      network_enabled: false,
+    }),
   ),
 );
 

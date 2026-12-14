@@ -440,7 +440,7 @@ function PasswordExample() {
       <AccountHeader />
       <main>
         <AuthScreen
-          mode="password"
+          mode="forced"
           submit={async () => {
             throw new ApiError(422, "validation_failed", "Invalid", {
               errors: [{ field: "body.new_password", type: "too_short" }],

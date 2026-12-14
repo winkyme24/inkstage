@@ -11,7 +11,8 @@ from app.db.models import Entity, EntityRevision, Idea, OutlineNode, ProjectRule
 from app.services.bundle_data import MAX_BUNDLE_BYTES
 from app.services.bundle_import import parse_bundle
 from app.services.projects import ProjectChildRepository, project_writer
-from tests.accounts.test_auth import login
+from tests.test_identities import download as ticketed_download
+from tests.test_identities import login
 
 from .test_assist import ANSWER, PREFIX, enqueue, option, terminal
 from .test_assist import configured as configured
@@ -39,8 +40,8 @@ async def add(client, url, **data):
 
 
 async def download(client, project_id, format="bundle", **params):
-    response = await client.get(
-        f"{project_path(project_id)}/export", params={"format": format, **params}
+    response = await ticketed_download(
+        client, f"{project_path(project_id)}/export", {"format": format, **params}
     )
     assert response.status_code == 200, response.text
     assert response.headers["content-disposition"].startswith("attachment;")
@@ -341,7 +342,9 @@ async def test_subset_scopes_drop_external_references_and_localize_markdown(
     assert "Fixed · Pinned" in md and "## Unplaced" in md
     assert "Sample outside faction" in md and "[Missing]" in md
     assert "DELETED PLACE MARKER" not in md
-    assert (await client.patch("/api/me", json={"locale": "zh-CN"})).status_code == 200
+    assert (
+        await client.put("/api/local/settings/locale", json={"locale": "zh-CN"})
+    ).status_code == 204
     localized = (
         await download(client, project, "markdown", scope="node", node_id=root["id"])
     ).text
@@ -507,8 +510,8 @@ async def test_exports_omit_operational_data_and_enforce_scope_ownership(
         {"scope": "node", "node_id": foreign_node["id"]},
         {"scope": "entities", "entity_id": [card["id"], foreign_entity["id"]]},
     ):
-        response = await client.get(
-            f"{path}/export", params={"format": "bundle", **selector}
+        response = await ticketed_download(
+            client, f"{path}/export", {"format": "bundle", **selector}
         )
         assert response.status_code == 404
     forbidden = [

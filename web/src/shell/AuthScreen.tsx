@@ -1,86 +1,149 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../api/errors";
 import { WarningMark } from "../shared/WarningMark";
+import { useApi } from "./api-context";
 import styles from "./AuthScreen.module.css";
 
-const loginFields = ["email", "password"] as const;
-const passwordFields = ["current_password", "new_password"] as const;
+type PasswordOptions = {
+  ready: boolean;
+  passwordSet?: boolean;
+  networkEnabled?: boolean;
+  error?: Error | null;
+};
 
-interface AuthScreenProps {
-  mode: "login" | "password";
-  submit: (first: string, second: string) => Promise<void>;
-  signOut?: React.ReactNode;
-  sessionEnded?: boolean;
-  setupCompleted?: boolean;
+type Props =
+  | {
+      mode: "shortcut" | "unlock";
+      submit: (password: string) => Promise<void>;
+      showAdoptedPassword?: boolean;
+    }
+  | {
+      mode: "forced" | "password";
+      submit: (current: string, next: string | null) => Promise<void>;
+      signOut?: ReactNode;
+      options?: PasswordOptions;
+    };
+
+export function PasswordSettingsScreen({
+  submit,
+}: {
+  submit: (current: string, next: string | null) => Promise<void>;
+}) {
+  const api = useApi();
+  const settings = useQuery({
+    queryKey: ["local-settings"],
+    queryFn: async ({ signal }) =>
+      (await api.GET("/api/local/settings", { signal })).data,
+  });
+  return (
+    <AuthScreen
+      mode="password"
+      submit={submit}
+      options={{
+        ready: Boolean(settings.data),
+        passwordSet: settings.data?.password_set,
+        networkEnabled: settings.data?.network_enabled,
+        error: settings.error,
+      }}
+    />
+  );
 }
 
-export function AuthScreen({
-  mode,
-  submit,
-  signOut,
-  sessionEnded,
-  setupCompleted,
-}: AuthScreenProps) {
+export function AuthScreen(props: Props) {
   const { t, i18n } = useTranslation();
-  const login = mode === "login";
-  const [first, second] = login ? loginFields : passwordFields;
-  const form = useRef<HTMLFormElement>(null);
   const composing = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
   const submitting = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ApiError>();
-  const [failures, setFailures] = useState(0);
-  const fields = error ? fieldErrors(error, i18n, [first, second]) : {};
+  const [passwordMismatch, setPasswordMismatch] = useState(false);
+  const [removalNeedsPassword, setRemovalNeedsPassword] = useState(false);
+  const currentPassword = useRef<HTMLInputElement>(null);
+  const confirmation = useRef<HTMLInputElement>(null);
+  const editing = props.mode === "password" || props.mode === "forced";
+  const options = "options" in props ? props.options : undefined;
+  const hasPassword = props.mode !== "password" || options?.passwordSet;
+  const canRemove =
+    props.mode === "password" && hasPassword && !options?.networkEnabled;
+  const heading =
+    props.mode === "shortcut"
+      ? t("auth:shortcut")
+      : editing
+        ? t("auth:passwordSettings")
+        : t("auth:unlock");
+  const currentField = editing ? "current_password" : "password";
+  const fields = error
+    ? fieldErrors(error, i18n, [currentField, "new_password"])
+    : {};
 
   useEffect(() => {
     if (!error) return;
-    const [firstInvalid] = Object.keys(
-      fieldErrors(error, i18n, [first, second]),
+    const [field] = Object.keys(
+      fieldErrors(error, i18n, [currentField, "new_password"]),
     );
     const input =
-      firstInvalid && form.current?.elements.namedItem(firstInvalid);
+      field &&
+      form.current?.elements.namedItem(
+        field === currentField ? "password" : field,
+      );
     if (input instanceof HTMLElement) input.focus();
-  }, [error, first, second, i18n]);
+  }, [currentField, error, i18n]);
 
   useEffect(() => {
-    function protectFormBeforeReload(event: Event) {
-      const inputs = Array.from(form.current?.querySelectorAll("input") ?? []);
-      if (inputs.some((input) => input.value !== "")) {
+    function protect(event: Event) {
+      if (
+        [...(form.current?.querySelectorAll("input") ?? [])].some(
+          (input) => input.value,
+        )
+      )
         event.preventDefault();
-      }
     }
-    window.addEventListener(
-      "inkstage:before-asset-reload",
-      protectFormBeforeReload,
-    );
+    window.addEventListener("inkstage:before-asset-reload", protect);
     return () =>
-      window.removeEventListener(
-        "inkstage:before-asset-reload",
-        protectFormBeforeReload,
-      );
+      window.removeEventListener("inkstage:before-asset-reload", protect);
   }, []);
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (composing.current || submitting.current) return;
+    if (props.mode === "shortcut" || composing.current || submitting.current)
+      return;
+    const remove =
+      (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
+      "remove";
     const values = new FormData(event.currentTarget);
+    const password = String(values.get("password") ?? "");
+    if (remove && !password) {
+      setError(undefined);
+      setRemovalNeedsPassword(true);
+      currentPassword.current?.focus();
+      return;
+    }
+    const newPassword = String(values.get("new_password") ?? "");
+    if (
+      editing &&
+      !remove &&
+      newPassword !== String(values.get("confirm_password") ?? "")
+    ) {
+      setPasswordMismatch(true);
+      confirmation.current?.focus();
+      return;
+    }
     submitting.current = true;
     setPending(true);
     setError(undefined);
+    setRemovalNeedsPassword(false);
     try {
-      await submit(
-        String(values.get(first) ?? ""),
-        String(values.get(second) ?? ""),
-      );
+      if (props.mode === "unlock") await props.submit(password);
+      else if (props.mode === "password" || props.mode === "forced")
+        await props.submit(password, remove ? null : newPassword);
     } catch (failure) {
       if (failure instanceof DOMException && failure.name === "AbortError")
         return;
       if (!(failure instanceof ApiError)) throw failure;
       setError(failure);
-      if (failure.code === "auth.invalid_credentials")
-        setFailures((count) => count + 1);
     } finally {
       submitting.current = false;
       setPending(false);
@@ -91,93 +154,158 @@ export function AuthScreen({
     <div className={styles.setup}>
       <section className={styles.panel}>
         <div className={styles.intro}>
-          <h1>{login ? t("auth:signIn") : t("auth:changePassword")}</h1>
-          {login && (sessionEnded || setupCompleted) && (
-            <p role="status">
-              {setupCompleted
-                ? t("setup:accountCreated")
-                : t("auth:sessionEnded")}
-            </p>
+          <h1>{heading}</h1>
+          {props.mode === "unlock" && props.showAdoptedPassword && (
+            <p>{t("auth:adoptedPasswordHint")}</p>
           )}
-          {!login && <p>{t("auth:passwordHint")}</p>}
+          {editing && <p>{t("auth:startPasswordHint")}</p>}
+          {props.mode === "forced" && <p>{t("auth:replaceStartPassword")}</p>}
           <img className={styles.art} src="/assets/lighthouse.svg" alt="" />
         </div>
-        <form
-          ref={form}
-          className={styles.form}
-          noValidate
-          onSubmit={(event) => void onSubmit(event)}
-          onCompositionStart={() => {
-            composing.current = true;
-          }}
-          onCompositionEnd={() => {
-            composing.current = false;
-          }}
-          onKeyDown={(event) => {
-            if (
-              event.key === "Enter" &&
-              (composing.current ||
-                event.nativeEvent.isComposing ||
-                event.keyCode === 229)
-            ) {
-              event.preventDefault();
-            }
-          }}
-        >
-          <label htmlFor={first}>
-            {login ? t("auth:email") : t("auth:currentPassword")}
-          </label>
-          <input
-            id={first}
-            name={first}
-            type={login ? "email" : "password"}
-            autoComplete={login ? "username" : "current-password"}
-            required
-            aria-invalid={Boolean(fields[first])}
-            aria-describedby={fields[first] ? first + "-error" : undefined}
-          />
-          {fields[first] && (
-            <p id={first + "-error"} role="alert">
-              <WarningMark />
-              {fields[first]}
-            </p>
-          )}
-          <label htmlFor={second}>
-            {login ? t("auth:password") : t("auth:newPassword")}
-          </label>
-          <input
-            id={second}
-            name={second}
-            type="password"
-            autoComplete={login ? "current-password" : "new-password"}
-            required
-            aria-invalid={Boolean(fields[second])}
-            aria-describedby={fields[second] ? second + "-error" : undefined}
-          />
-          {fields[second] && (
-            <p id={second + "-error"} role="alert">
-              <WarningMark />
-              {fields[second]}
-            </p>
-          )}
-          {error && Object.keys(fields).length === 0 && (
-            <p role="alert">
-              <WarningMark />
-              {error.message}
-            </p>
-          )}
-          {failures >= 2 && <p>{t("auth:lockHint")}</p>}
-          <div className={styles.actions}>
-            {signOut}
-            <button type="submit" aria-disabled={pending}>
-              {pending
-                ? t("auth:submitting")
-                : login
-                  ? t("auth:signIn")
-                  : t("auth:changePassword")}
-            </button>
+        {props.mode === "shortcut" ? (
+          <div className={styles.shortcutGuide}>
+            <p>{t("auth:shortcutHelp")}</p>
+            <strong>{t("auth:windowsShortcut")}</strong>
           </div>
-        </form>
+        ) : (
+          <form
+            ref={form}
+            className={styles.form}
+            noValidate
+            onSubmit={(event) => void submit(event)}
+            onCompositionStart={() => {
+              composing.current = true;
+            }}
+            onCompositionEnd={() => {
+              composing.current = false;
+            }}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                (composing.current || event.nativeEvent.isComposing)
+              )
+                event.preventDefault();
+            }}
+          >
+            {hasPassword && (
+              <>
+                <label htmlFor="password">
+                  {editing
+                    ? t("auth:currentPassword")
+                    : t("auth:passwordSettings")}
+                </label>
+                <input
+                  ref={currentPassword}
+                  id="password"
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  onChange={() => setRemovalNeedsPassword(false)}
+                  aria-invalid={
+                    Boolean(fields[currentField]) || removalNeedsPassword
+                  }
+                  aria-describedby={
+                    fields[currentField] || removalNeedsPassword
+                      ? "password-error"
+                      : undefined
+                  }
+                />
+                {(fields[currentField] || removalNeedsPassword) && (
+                  <p id="password-error" role="alert">
+                    <WarningMark />
+                    {removalNeedsPassword
+                      ? t("auth:removePasswordNeedsCurrent")
+                      : fields[currentField]}
+                  </p>
+                )}
+              </>
+            )}
+            {editing && (
+              <>
+                <label htmlFor="new_password">{t("auth:newPassword")}</label>
+                <input
+                  id="new_password"
+                  name="new_password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  aria-invalid={Boolean(fields.new_password)}
+                  onChange={() => setPasswordMismatch(false)}
+                  aria-describedby={
+                    fields.new_password
+                      ? "new-password-error"
+                      : "new-password-hint"
+                  }
+                />
+                {fields.new_password ? (
+                  <p id="new-password-error" role="alert">
+                    <WarningMark />
+                    {fields.new_password}
+                  </p>
+                ) : (
+                  <p id="new-password-hint">{t("auth:newPasswordTooShort")}</p>
+                )}
+                <label htmlFor="confirm_password">
+                  {t("auth:confirmPassword")}
+                </label>
+                <input
+                  ref={confirmation}
+                  id="confirm_password"
+                  name="confirm_password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  onChange={() => setPasswordMismatch(false)}
+                  aria-invalid={passwordMismatch}
+                  aria-describedby={
+                    passwordMismatch ? "confirm-password-error" : undefined
+                  }
+                />
+                {passwordMismatch && (
+                  <p id="confirm-password-error" role="alert">
+                    <WarningMark />
+                    {t("auth:passwordMismatch")}
+                  </p>
+                )}
+                <p>{t("auth:resetPasswordHint")}</p>
+              </>
+            )}
+            {((error && Object.keys(fields).length === 0) ||
+              options?.error instanceof ApiError) && (
+              <p role="alert">
+                <WarningMark />
+                {error?.message ?? options?.error?.message}
+              </p>
+            )}
+            <div className={styles.actions}>
+              {"signOut" in props && props.signOut}
+              <button
+                type="submit"
+                disabled={
+                  pending || (props.mode === "password" && !options?.ready)
+                }
+              >
+                {pending
+                  ? t("auth:submitting")
+                  : editing
+                    ? t("patterns:save")
+                    : t("auth:unlock")}
+              </button>
+            </div>
+            {canRemove && (
+              <button
+                className={styles.remove}
+                type="submit"
+                value="remove"
+                formNoValidate
+                disabled={pending}
+              >
+                {t("auth:removeStartPassword")}
+              </button>
+            )}
+          </form>
+        )}
       </section>
     </div>
   );

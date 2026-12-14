@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { join } from "node:path";
 import { test } from "./support/smoke";
+import { openSmokeSession } from "./support/smoke-session";
 
 async function picture(page: Page, name: string) {
   const folder = process.env.INKSTAGE_PROJECT_SCREENSHOTS;
@@ -12,14 +13,11 @@ async function picture(page: Page, name: string) {
     });
 }
 
-test("uses the project and account screens against the SQLite-backed server", async ({
+test("uses the project and settings screens against the SQLite-backed server", async ({
   page,
   baseURL,
 }) => {
   test.setTimeout(120_000);
-  const email = process.env.INKSTAGE_SMOKE_EMAIL;
-  const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-  if (!email || !password) throw new Error("Smoke account was not configured.");
   const policyErrors: string[] = [];
   page.on("console", (message) => {
     if (/content security policy/iu.test(message.text()))
@@ -27,20 +25,24 @@ test("uses the project and account screens against the SQLite-backed server", as
   });
 
   await page.setViewportSize({ width: 1366, height: 768 });
+  await openSmokeSession(page);
+  await page.request.put("/api/local/settings/locale", {
+    data: { locale: "en" },
+  });
+  const prior = await page.request.get("/api/projects?limit=100");
+  for (const project of await prior.json()) {
+    await page.request.delete("/api/projects/" + project.id);
+  }
   await page.goto("/projects");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
     page.getByRole("heading", { name: "Project list" }),
   ).toBeVisible();
   expect(
     (
-      await page.request.patch("/api/me", { data: { display_name: "林晓棠" } })
+      await page.request.put("/api/local/settings/locale", {
+        data: { locale: "zh-CN" },
+      })
     ).ok(),
-  ).toBe(true);
-  expect(
-    (await page.request.patch("/api/me", { data: { locale: "zh-CN" } })).ok(),
   ).toBe(true);
   await page.reload();
   await expect(page.getByRole("button", { name: "新建项目" })).toBeVisible();
@@ -51,7 +53,11 @@ test("uses the project and account screens against the SQLite-backed server", as
   );
   await picture(page, "zh-1366-create");
   expect(
-    (await page.request.patch("/api/me", { data: { locale: "en" } })).ok(),
+    (
+      await page.request.put("/api/local/settings/locale", {
+        data: { locale: "en" },
+      })
+    ).ok(),
   ).toBe(true);
   await page.reload();
   await expect(page.getByRole("button", { name: "New project" })).toBeVisible();
@@ -121,16 +127,19 @@ test("uses the project and account screens against the SQLite-backed server", as
     page.getByRole("button", { name: "Distant Lantern", exact: true }),
   ).toBeVisible();
 
-  await page.getByRole("link", { name: "Account", exact: true }).click();
-  await expect(page.getByText(/林晓棠/u)).toBeVisible();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await picture(page, "en-1920-account");
   await page
     .getByRole("combobox", { name: "Interface language" })
     .selectOption("zh-CN");
-  await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await page.getByRole("button", { name: "Save" }).press("Enter");
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
-  await expect(page.getByRole("heading", { name: "账号" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "设置" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("combobox", { name: "界面语言" })).toHaveValue(
+    "zh-CN",
+  );
   await picture(page, "zh-1920-account");
 
   await page.getByRole("link", { name: "项目", exact: true }).click();
@@ -206,26 +215,42 @@ test("uses the project and account screens against the SQLite-backed server", as
   await expect(page.getByRole("button", { name: "下一页" })).toHaveCount(0);
   await picture(page, "zh-1366-projects-last-page");
 
-  await page.getByRole("link", { name: "账号", exact: true }).press("Enter");
+  await page.getByRole("link", { name: "设置", exact: true }).press("Enter");
   await picture(page, "zh-1366-account");
-  await page.getByRole("link", { name: "修改密码" }).press("Enter");
-  await expect(page.getByRole("heading", { name: "修改密码" })).toBeVisible();
+  await page.getByRole("link", { name: "启动密码" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "启动密码" })).toBeVisible();
   await picture(page, "zh-1366-password");
-  async function changePassword(current: string, next: string) {
-    await page.getByLabel("当前密码").fill(current);
-    await page.getByLabel("新密码", { exact: true }).fill(next);
+  async function changePassword(current: string | null, next: string | null) {
+    if (current) await page.getByLabel("当前密码").fill(current);
+    if (next) {
+      await page.getByLabel("新密码", { exact: true }).fill(next);
+      await page.getByLabel("再次输入新密码").fill(next);
+    }
+    const submit = page.getByRole("button", {
+      name: next ? "保存" : "移除启动密码",
+      exact: true,
+    });
+    await expect(submit).toBeEnabled();
     const response = page.waitForResponse(
-      (result) => new URL(result.url()).pathname === "/api/auth/password",
+      (result) => new URL(result.url()).pathname === "/api/local/password",
     );
-    await page.getByRole("button", { name: "修改密码" }).press("Enter");
-    expect((await response).status()).toBe(204);
+    await submit.press("Enter");
+    expect((await response).status()).toBe(200);
     await expect(page).not.toHaveURL(/\/password$/u);
   }
-  const changedPassword = password + "z";
+  const password = "invented-start-password";
+  const changedPassword = "invented-changed-password";
+  await changePassword(null, password);
+  await page.goto("/password");
   await changePassword(password, changedPassword);
   await page.goto("/password");
-  await changePassword(changedPassword, password);
-  await page.getByRole("link", { name: "账号", exact: true }).click();
+  await page.getByRole("button", { name: "移除启动密码" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "请输入当前密码，再移除启动密码。",
+  );
+  await expect(page.getByLabel("当前密码")).toBeFocused();
+  await changePassword(changedPassword, null);
+  await page.getByRole("link", { name: "设置", exact: true }).click();
   await page
     .getByRole("combobox", { name: "界面语言", exact: true })
     .selectOption("en");

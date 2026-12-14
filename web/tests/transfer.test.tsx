@@ -96,12 +96,19 @@ test.each(["empty", "no stored results", "unreachable", "unreadable"])(
 );
 
 test("downloads Markdown from the GET address and points to both import screens", async () => {
-  const probe = vi.fn(() => HttpResponse.text("sample"));
+  const probe = vi.fn(({ request }: { request: Request }) => {
+    expect(new URL(request.url).searchParams.get("ticket")).toBe(
+      "sample-probe-ticket",
+    );
+    return HttpResponse.text("sample");
+  });
+  let issued = 0;
   const issue = vi.fn(async ({ request }: { request: Request }) => {
     expect(await request.json()).toEqual({
       query: "format=markdown&scope=project",
     });
-    return HttpResponse.json({ ticket: "sample-ticket" }, { status: 201 });
+    const ticket = ++issued === 1 ? "sample-probe-ticket" : "sample-ticket";
+    return HttpResponse.json({ ticket }, { status: 201 });
   });
   server.use(
     http.get(url(exportPath), probe),
@@ -130,7 +137,7 @@ test("downloads Markdown from the GET address and points to both import screens"
   );
   expect(link).toHaveAttribute("download");
   expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
-  expect(issue).toHaveBeenCalledOnce();
+  expect(issue).toHaveBeenCalledTimes(2);
   expect(probe).toHaveBeenCalledTimes(1);
   await accessible();
 });
@@ -141,6 +148,7 @@ test("checks the headers without reading the export and still offers an oversize
       format: "bundle",
       scope: "project",
       history: "true",
+      ticket: "sample-ticket",
     });
     return HttpResponse.text("invented stream", {
       headers: { "Inkstage-Import-Exceeds": "bytes" },

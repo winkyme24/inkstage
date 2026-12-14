@@ -6,11 +6,11 @@ from app.core.user_text import STORED_TEXT
 from app.services.scene_data import ScenePlan, VersionText
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
-from tests.accounts.test_auth import login
 from tests.isolation.test_adoption import make_node
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_isolation import SCENE_ROUTES, SCENES_PATH, create_project
 from tests.isolation.test_scenes import generated, start_run, writer
+from tests.test_identities import download, login
 
 
 def path(project_id):
@@ -242,7 +242,7 @@ async def test_assembly_report_and_markdown_include_all_four_cases(
     assert report["draft_differs"] == report["unfinished"] == [unfinished["id"]]
     assert report["unplaced"] == [unplaced["id"]]
     export = f"/api/projects/{project}/export"
-    response = await client.get(export, params={"format": "markdown"})
+    response = await download(client, export, {"format": "markdown"})
     assert response.status_code == 200, response.text
     assert response.text.index("Unfinished book text") < response.text.index(
         "Placed without choice"
@@ -259,9 +259,10 @@ async def test_assembly_report_and_markdown_include_all_four_cases(
     assert "Not finished" in response.text
     assert "The export uses the chosen text." in response.text
     assert "Unplaced draft only" in response.text
-    subset = await client.get(
+    subset = await download(
+        client,
         export,
-        params={
+        {
             "format": "markdown",
             "scope": "scenes",
             "scene_id": [unplaced["id"]],
@@ -271,8 +272,14 @@ async def test_assembly_report_and_markdown_include_all_four_cases(
     assert "Unplaced book text" in subset.text
     assert "Unfinished book text" not in subset.text
 
-    await send(client, "PATCH", "/api/me", json={"locale": "zh-CN"})
-    chinese = await client.get(export, params={"format": "markdown"})
+    await send(
+        client,
+        "PUT",
+        "/api/local/settings/locale",
+        status=204,
+        json={"locale": "zh-CN"},
+    )
+    chinese = await download(client, export, {"format": "markdown"})
     assert chinese.status_code == 200
     assert "还没选定" in chinese.text
     assert "未安放" in chinese.text
@@ -386,7 +393,7 @@ async def test_scene_routes_are_all_isolated(client, configured, account_factory
     await deny_in(other_project, True)
     export = f"/api/projects/{other_project}/export"
     params = {"format": "markdown", "scope": "scenes", "scene_id": scene["id"]}
-    await send(client, "GET", export, status=404, params=params)
+    assert (await download(client, export, params)).status_code == 404
     another = await account_factory()
     client.cookies.clear()
     await login(client, another.email)

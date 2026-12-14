@@ -1,9 +1,11 @@
 import logging
 import re
-from urllib.parse import unquote_to_bytes
+from ipaddress import IPv6Address, ip_address
+from urllib.parse import unquote_to_bytes, urlsplit
 
 from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
+from starlette.responses import RedirectResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import Settings
@@ -32,6 +34,18 @@ def _origin(value: str) -> tuple[str, str, int] | None:
     return (scheme, *host) if host is not None else None
 
 
+def _loopback_listener(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        address = ip_address(host)
+    except ValueError:
+        return False
+    if isinstance(address, IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return address.is_loopback
+
+
 class RequestProtections:
     def __init__(self, app: ASGIApp, settings: Settings) -> None:
         self.app = app
@@ -40,6 +54,8 @@ class RequestProtections:
     def refusal(self, request: Request) -> str | None:
         settings = self.settings
         server_name, server_port = request.scope.get("server") or ("", None)
+        if not settings.local_network and not _loopback_listener(server_name):
+            return "auth.host_not_allowed"
         scheme = request.scope.get("scheme", "http")
         if scheme not in _DEFAULT_PORTS:
             return "auth.host_not_allowed"
@@ -76,12 +92,36 @@ class RequestProtections:
         return None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         request = Request(scope)
         if code := self.refusal(request):
-            await error_response(request, AppError(code, 403))(scope, receive, send)
+            response = error_response(request, AppError(code, 403))
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            await response(scope, receive, send)
+            return
+        public = self.settings.public_url
+        host = _host(request.headers["host"], scope["scheme"])
+        if (
+            public is not None
+            and public.host in LOOPBACK_NAMES
+            and host is not None
+            and host[0] in LOOPBACK_NAMES
+            and host[1] == public.port
+            and host[0] != public.host
+            and request.method in {"GET", "HEAD"}
+            and not is_api_path(scope)
+        ):
+            url = request.url.replace(
+                scheme=public.scheme, netloc=urlsplit(str(public)).netloc
+            )
+            await RedirectResponse(str(url), headers={"Cache-Control": "no-store"})(
+                scope, receive, send
+            )
             return
 
         ticket = request.query_params.getlist("ticket")

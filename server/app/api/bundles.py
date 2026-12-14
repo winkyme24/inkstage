@@ -83,9 +83,10 @@ async def download(
     history: bool = False,
     omit_unchosen_generated: bool = False,
 ) -> Response:
+    await begin_read_snapshot(session)
+    await project_repository(session, user.id).get(project_id)
     tickets: DownloadTickets = request.app.state.download_tickets
     tickets.consume(request)
-    await begin_read_snapshot(session)
     messages = request.app.state.messages
     export = None
     if scope == "scenes":

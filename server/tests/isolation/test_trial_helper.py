@@ -5,11 +5,11 @@ from uuid import UUID
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from httpx import AsyncClient
 
 from app.ai.router import AiRouter
 from scripts import trial
-from tests.accounts.conftest import SAMPLE_PASSWORD
 from tests.isolation.test_assist import Script
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_enrich_cast import GAP, figure
@@ -26,14 +26,19 @@ type Configured = tuple[UUID, UUID, Script, AiRouter]
 
 async def test_interactive_trial(
     client: AsyncClient,
+    app: FastAPI,
     configured: Configured,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     _, _, fake, _ = configured
-    email = (await client.get("/api/auth/me")).json()["email"]
-    client.cookies.clear()
+
+    @app.post("/api/local/session")
+    async def session(data: dict[str, str]) -> dict[str, str]:
+        assert data == {"token": "sample-launch-handoff"}
+        return {"session_key": "sample-session-key"}
+
     local_files = tmp_path / "local-files"
     local_files.mkdir()
     out = trial.output_directory(local_files / "output")
@@ -65,7 +70,6 @@ async def test_interactive_trial(
     client.event_hooks["request"].append(capture)
     script = iter(
         [
-            email,
             "2",
             "Invented trial project",
             str(source),
@@ -118,9 +122,10 @@ async def test_interactive_trial(
         return next(script)
 
     monkeypatch.setattr("builtins.input", answer)
-    monkeypatch.setattr(trial, "getpass", lambda _: SAMPLE_PASSWORD)
     try:
-        await trial.Trial(client, out, poll_interval=0.002).session()
+        await trial.Trial(client, out, poll_interval=0.002).session(
+            "sample-launch-handoff"
+        )
     finally:
         client.event_hooks["request"].remove(capture)
 
@@ -154,7 +159,8 @@ async def test_interactive_trial(
         "The receipt is taken away.",
         "The invented clock must stop.",
         GAP["content"]["text"],
-        SAMPLE_PASSWORD,
+        "sample-launch-handoff",
+        "sample-session-key",
     ):
         assert private not in report
     assert await asyncio.to_thread(lambda: set(local_files.iterdir())) == {source, out}

@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
 import { chromium } from "@playwright/test";
 
-const { url, email, password, accountOnly } = JSON.parse(
-  readFileSync(0, "utf8"),
-);
+const { url, ownerOnly } = JSON.parse(readFileSync(0, "utf8"));
 const origin = new URL(url).origin;
 let step = "open Chromium";
 const browser = await chromium.launch({
@@ -26,19 +24,16 @@ try {
 
   step = "create the owner from the launcher URL";
   await page.goto(url);
-  await page.getByLabel(/^(Email|邮箱)$/u).fill(email);
+  await page.getByRole("radio", { name: "English" }).check();
+  await page.getByRole("heading", { name: "Welcome to Inkstage" }).waitFor();
   if (new URL(page.url()).hash) throw new Error("Setup fragment was retained");
-  await page.getByLabel(/^(Display name|显示名称)$/u).fill("Sample");
-  await page.getByLabel(/^(Password|密码)$/u).fill(password);
-  const confirmation = page.getByLabel(/^(Confirm password|确认密码)$/u);
-  await confirmation.fill(password);
-  await confirmation.press("Enter");
+  await page.getByRole("button", { name: /^(Continue|继续)$/u }).click();
 
   step = "reach the model-key step";
   const skip = page.getByRole("button", { name: /^(Skip for now|先跳过)$/u });
   await skip.waitFor();
   let project = null;
-  if (!accountOnly) {
+  if (!ownerOnly) {
     await skip.click();
     step = "fill the first project form";
     const name = page.getByLabel(/^(Project name|项目名称)$/u);
@@ -59,7 +54,12 @@ try {
     step = "open the first project";
     await page.waitForURL(`${origin}/p/${project}`);
   }
-  const account = await context.request.get(`${origin}/api/auth/me`);
+  const key = await page.evaluate(() =>
+    localStorage.getItem("inkstage:session-key"),
+  );
+  const account = await context.request.get(`${origin}/api/current-user`, {
+    headers: { "X-Inkstage-Session-Key": key },
+  });
   if (!account.ok() || outbound) throw new Error("Setup checks failed");
   process.stdout.write(
     JSON.stringify({ id: (await account.json()).id, project }),

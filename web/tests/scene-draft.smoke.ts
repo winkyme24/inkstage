@@ -1,3 +1,4 @@
+import { openSmokeSession } from "./support/smoke-session";
 import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { mkdir, readFile } from "node:fs/promises";
@@ -55,16 +56,9 @@ async function capture(page: Page, name: string) {
 
 async function setup(page: Page, locale: keyof typeof labels) {
   await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(await openSmokeSession(page)).toBeOK();
   await expect(
-    await page.request.post("/api/auth/login", {
-      data: {
-        email: process.env.INKSTAGE_SMOKE_EMAIL,
-        password: process.env.INKSTAGE_SMOKE_PASSWORD,
-      },
-    }),
-  ).toBeOK();
-  await expect(
-    await page.request.patch("/api/me", { data: { locale } }),
+    await page.request.put("/api/local/settings/locale", { data: { locale } }),
   ).toBeOK();
   const result = await page.request.post("/api/projects", {
     data: { name: "风从井口来", writing_language: "zh-CN" },
@@ -85,7 +79,9 @@ async function confirm(
 }
 
 test.afterEach(async ({ page }) => {
-  await page.request.patch("/api/me", { data: { locale: "en" } });
+  await page.request.put("/api/local/settings/locale", {
+    data: { locale: "en" },
+  });
 });
 
 test("keeps composing through failed refreshes and reopens on the latest save", async ({
@@ -722,14 +718,19 @@ test("keeps a failed or lost draft and resumes after the session ends", async ({
   await expect(prose).toHaveValue(longer);
   await page.unroute(pattern);
 
-  await expect(await page.request.post("/api/auth/logout")).toBeOK();
+  await expect(
+    await page.request.delete("/api/local/session", {
+      params: { lock: false },
+    }),
+  ).toBeOK();
   const final = longer + "她没有回头。";
   await prose.fill(final);
   await prose.press("Control+s");
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await page.getByLabel("Email").fill(process.env.INKSTAGE_SMOKE_EMAIL!);
-  await page.getByLabel("Password").fill(process.env.INKSTAGE_SMOKE_PASSWORD!);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Open Inkstage from its shortcut" }),
+  ).toBeVisible();
+  await openSmokeSession(page);
+  await page.goto(url);
   await expect(prose).toHaveValue(final);
   await prose.press("Control+s");
   await expect

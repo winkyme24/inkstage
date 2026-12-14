@@ -14,7 +14,7 @@ import time
 import webbrowser
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from threading import Event, Thread
@@ -23,23 +23,25 @@ from urllib.parse import quote
 
 import httpx
 import uvicorn
-from pydantic import ValidationError
-from starlette.datastructures import Headers, MutableHeaders
-from starlette.types import Message, Receive, Scope, Send
+from pydantic import HttpUrl, ValidationError
+from starlette.datastructures import Headers
+from starlette.responses import JSONResponse, Response
+from starlette.types import Receive, Scope, Send
 
 from app.api.meta import VERSION
 from app.core.config import Settings
-from app.db.session import make_engine, make_session_factory
+from app.core.identity.local import LocalOwner, LocalStartupError
+from app.db.session import make_engine, make_write_session_factory
 from app.extensions.loader import LoadedExtension
 from app.launch_backup import prepare_database, prune
 from app.launch_config import LaunchConfig, save_port
 from app.launch_files import open_guard, open_private, try_lock, write_private
 from app.launch_messages import LaunchError, message, say
 from app.launch_restore import deliberate_empty_start, finish_restore, has_safety_copy
-from app.services.accounts import accounts_exist
 
 _CHALLENGE = "X-Inkstage-Launcher-Challenge"
 _PROOF = "X-Inkstage-Launcher-Proof"
+_HANDOFF_PATH = "/__inkstage_launcher"
 _TIMEOUT = 45
 _SETUP_MARKER = "setup-completed"
 
@@ -51,7 +53,6 @@ class Instance:
     port: int
     public_url: str
     proof_key: str = field(repr=False)
-    setup_token: str | None = field(repr=False)
     build_id: str | None = None
 
     @property
@@ -83,8 +84,9 @@ def _read_instance(path: Path) -> Instance | None:
             and type(instance.port) is int
             and 1 <= instance.port <= 65535
             and url == instance.public_url
+            and isinstance(instance.proof_key, str)
             and len(instance.proof_key) == 43
-            and (instance.setup_token is None or len(instance.setup_token) == 43)
+            and instance.proof_key.isascii()
         ):
             return instance
     except (OSError, TypeError, ValueError, ValidationError):
@@ -96,24 +98,12 @@ def _proof(key: str, challenge: str) -> str:
     return hmac.digest(key.encode(), challenge.encode(), "sha256").hex()
 
 
-def _setup_required(response: httpx.Response, key: str, challenge: str) -> bool | None:
-    if response.status_code != 200 or not hmac.compare_digest(
-        response.headers.get(_PROOF, "").encode(), _proof(key, challenge).encode()
-    ):
-        return None
-    try:
-        setup = response.json()["setup_required"]
-    except (ValueError, KeyError, TypeError):
-        return None
-    return setup if isinstance(setup, bool) else None
-
-
-def _open_browser(instance: Instance, setup_required: bool, no_browser: bool) -> None:
+def _open_browser(instance: Instance, token: str | None, no_browser: bool) -> None:
     if no_browser:
         return
     url = instance.public_url
-    if setup_required and instance.setup_token:
-        url += f"/setup#token={quote(instance.setup_token, safe='')}"
+    if token:
+        url += f"/#token={quote(token, safe='')}"
     try:
         if webbrowser.open(url):
             return
@@ -134,22 +124,51 @@ def _reopen(
     instance = _read_instance(path)
     if instance is None:
         return False
-    challenge = secrets.token_urlsafe()
-    try:
-        response = client.get(
-            f"{instance.probe_url}/api/meta", headers={_CHALLENGE: challenge}
-        )
-    except httpx.HTTPError:
+    response = request_handoff(instance, client)
+    if response is None:
         return False
-    setup_required = _setup_required(response, instance.proof_key, challenge)
-    if setup_required is None:
-        return False
-    if instance.build_id != build_id or response.json().get("version") != VERSION:
+    token, version = response
+    if instance.build_id != build_id or version != VERSION:
         raise LaunchError("running_other_version")
     say("running", url=instance.public_url)
     _clear_browser_secrets()
-    _open_browser(instance, setup_required, no_browser)
+    _open_browser(instance, token, no_browser)
     return True
+
+
+def request_handoff(
+    instance: Instance, client: httpx.Client
+) -> tuple[str | None, str] | None:
+    challenge = secrets.token_urlsafe()
+    try:
+        response = client.send(
+            httpx.Request(
+                "POST",
+                f"{instance.probe_url}{_HANDOFF_PATH}",
+                headers={
+                    _CHALLENGE: challenge,
+                    _PROOF: _proof(instance.proof_key, f"request:{challenge}"),
+                },
+            ),
+            follow_redirects=False,
+        )
+        if response.status_code != 200:
+            return None
+        document = response.json()
+        token = document["token"]
+        version = document["version"]
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(version, str) or not (
+        token is None or isinstance(token, str) and len(token) == 43 and token.isascii()
+    ):
+        return None
+    proof = _proof(instance.proof_key, f"response:{challenge}:{version}:{token or ''}")
+    if not hmac.compare_digest(
+        response.headers.get(_PROOF, "").encode(), proof.encode()
+    ):
+        return None
+    return token, version
 
 
 def _bind(host: str, port: int, *, loopback_only: bool = False) -> socket.socket:
@@ -165,7 +184,6 @@ def _bind(host: str, port: int, *, loopback_only: bool = False) -> socket.socket
         else:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(address)
-        sock.listen()
         return sock
     except BaseException:
         sock.close()
@@ -215,12 +233,12 @@ def _listener(config: LaunchConfig) -> socket.socket | None:
     raise LaunchError("bind")
 
 
-async def _needs_setup(settings: Settings) -> bool:
+async def _initialize_owner(identity: LocalOwner) -> None:
+    settings = identity.settings
     assert settings.database_url is not None
     engine = make_engine(settings.database_url)
     try:
-        async with make_session_factory(engine)() as session:
-            return not await accounts_exist(session)
+        await identity.initialize(make_write_session_factory(engine))
     finally:
         await engine.dispose()
 
@@ -275,50 +293,48 @@ async def _serve(
     instance: Instance,
     no_browser: bool,
     extensions: tuple[LoadedExtension, ...],
+    identity: LocalOwner,
 ) -> None:
     from app.main import create_app
 
-    settings = config.settings.model_copy(
-        update={"setup_token": os.environ.get("INKSTAGE_SETUP_TOKEN")}
-    )
+    settings = config.settings
     _clear_browser_secrets()
-    application = create_app(settings, extensions=extensions)
+    application = create_app(settings, extensions=extensions, local_owner=identity)
+    use_handoffs = not settings.local_network and not any(
+        item.identity is not None for item in extensions
+    )
 
     async def handle(scope: Scope, receive: Receive, send: Send) -> None:
-        if (
-            config.database is not None
-            and scope["type"] == "http"
-            and scope["path"] == "/api/setup"
-            and scope["method"] == "POST"
-        ):
-
-            async def complete(event: Message) -> None:
-                if event["type"] == "http.response.start" and event["status"] == 201:
-                    # Setup commits the account before it sends a success response.
-                    marker = config.directory / _SETUP_MARKER
-                    try:
-                        await asyncio.to_thread(_record_setup, marker)
-                    except OSError:
-                        say("setup_record_failed", path=marker)
-                await send(event)
-
-            await application(scope, receive, complete)
-            return
-        if scope["type"] != "http" or scope["path"] != "/api/meta":
+        if scope["type"] != "http" or scope["path"] != _HANDOFF_PATH:
             await application(scope, receive, send)
             return
-        challenge = Headers(scope=scope).get(_CHALLENGE, "")
-
-        async def respond(event: Message) -> None:
-            if event["type"] == "http.response.start" and (
-                len(challenge) == 43 and challenge.isascii()
-            ):
-                MutableHeaders(scope=event)[_PROOF] = _proof(
-                    instance.proof_key, challenge
-                )
-            await send(event)
-
-        await application(scope, receive, respond)
+        headers = Headers(scope=scope)
+        challenge = headers.get(_CHALLENGE, "")
+        peer = scope.get("client")
+        if (
+            scope["method"] != "POST"
+            or peer is None
+            or not ipaddress.ip_address(peer[0]).is_loopback
+            or headers.getlist("host") != [instance.probe_url.removeprefix("http://")]
+            or "origin" in headers
+            or "sec-fetch-site" in headers
+            or len(challenge) != 43
+            or not challenge.isascii()
+            or not hmac.compare_digest(
+                headers.get(_PROOF, "").encode(),
+                _proof(instance.proof_key, f"request:{challenge}").encode(),
+            )
+        ):
+            await Response(status_code=404)(scope, receive, send)
+            return
+        token = identity.issue_handoff() if use_handoffs else None
+        proof = _proof(
+            instance.proof_key, f"response:{challenge}:{VERSION}:{token or ''}"
+        )
+        await JSONResponse(
+            {"token": token, "version": VERSION},
+            headers={_PROOF: proof, "Cache-Control": "no-store"},
+        )(scope, receive, send)
 
     server = _Server(
         uvicorn.Config(
@@ -327,11 +343,20 @@ async def _serve(
             log_config=None,
             log_level="critical",
             proxy_headers=config.proxy,
+            forwarded_allow_ips="127.0.0.1,::1" if config.proxy else "",
             timeout_graceful_shutdown=2,
         )
     )
     with _console_shutdown(server), _log_disconnects(config.directory):
-        await _run_server(server, settings, sock, path, instance, no_browser)
+        await _run_server(
+            server,
+            settings,
+            sock,
+            path,
+            instance,
+            no_browser,
+            identity if use_handoffs else None,
+        )
 
 
 @contextmanager
@@ -377,6 +402,7 @@ async def _run_server(
     path: Path,
     instance: Instance,
     no_browser: bool,
+    identity: LocalOwner | None,
 ) -> None:
     task = asyncio.create_task(server.serve(sockets=[sock]))
     try:
@@ -412,33 +438,13 @@ async def _run_server(
             if not no_browser:
                 Thread(
                     target=_open_browser,
-                    args=(instance, instance.setup_token is not None, False),
+                    args=(
+                        instance,
+                        identity.issue_handoff() if identity else None,
+                        False,
+                    ),
                     daemon=True,
                 ).start()
-            while instance.setup_token and not task.done():
-                await asyncio.sleep(0.25)
-                try:
-                    challenge = secrets.token_urlsafe()
-                    meta = await client.get(
-                        f"{instance.probe_url}/api/meta",
-                        headers={_CHALLENGE: challenge},
-                    )
-                except httpx.HTTPError:
-                    continue
-                if _setup_required(meta, instance.proof_key, challenge) is False:
-                    settings.setup_token = None
-                    os.environ.pop("INKSTAGE_SETUP_TOKEN", None)
-                    try:
-                        await asyncio.to_thread(
-                            _record, path, replace(instance, setup_token=None)
-                        )
-                    except PermissionError as exc:
-                        # On Windows a reader can block replacement.
-                        winerror = getattr(exc, "winerror", None)
-                        if os.name != "nt" or winerror not in {5, 32}:
-                            raise
-                        continue
-                    break
         await task
     finally:
         server.should_exit = True
@@ -446,8 +452,6 @@ async def _run_server(
             await task
         finally:
             await asyncio.to_thread(path.unlink, missing_ok=True)
-            settings.setup_token = None
-            os.environ.pop("INKSTAGE_SETUP_TOKEN", None)
 
 
 def _confirm_empty() -> bool:
@@ -502,8 +506,16 @@ def start(
         with listener:
             host, port, *_ = listener.getsockname()
             ip = ipaddress.ip_address(host)
-            if not ip.is_loopback:
-                say("network")
+            settings.local_network = not ip.is_loopback
+            if not config.public_url_override and ip.version == 6 and ip.is_loopback:
+                old_origin = settings.public_origin
+                settings.public_url = HttpUrl(f"http://[::1]:{port}")
+                new_origin = settings.public_origin
+                assert new_origin is not None
+                settings.allowed_origins = tuple(
+                    new_origin if origin == old_origin else origin
+                    for origin in settings.allowed_origins
+                )
             if ip.is_unspecified:
                 host = "::1" if ip.version == 6 else "127.0.0.1"
             public = settings.public_origin
@@ -522,25 +534,40 @@ def start(
                 setup_completed=config.database is not None and marker.exists(),
                 start_empty=empty,
             )
-            needs_setup = asyncio.run(_needs_setup(settings))
-            if not needs_setup and config.database is not None:
+            identity = LocalOwner(settings)
+            if not any(item.identity is not None for item in extensions):
+                try:
+                    asyncio.run(_initialize_owner(identity))
+                except LocalStartupError as exc:
+                    raise LaunchError(exc.reason) from None
+                if identity.hidden_accounts:
+                    say("hidden_accounts", count=identity.hidden_accounts)
+            if settings.local_network:
+                say("network")
+            if identity.owner_id is not None and config.database is not None:
                 try:
                     _record_setup(marker)
                 except OSError:
                     raise LaunchError("setup_record_failed", path=marker) from None
-            token = secrets.token_urlsafe(32) if needs_setup else None
-            config.export(token)
+            config.export()
             instance = Instance(
                 os.getpid(),
                 host,
                 port,
                 public,
                 secrets.token_urlsafe(),
-                token,
                 build_id,
             )
             with suppress(KeyboardInterrupt):
                 asyncio.run(
-                    _serve(config, listener, path, instance, no_browser, extensions)
+                    _serve(
+                        config,
+                        listener,
+                        path,
+                        instance,
+                        no_browser,
+                        extensions,
+                        identity,
+                    )
                 )
     return 0

@@ -1,3 +1,4 @@
+import { openSmokeSession } from "./support/smoke-session";
 import { expect, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -136,7 +137,9 @@ test.afterEach(async ({ page }) => {
     fixtureProject = undefined;
     await expect(await page.request.delete(path)).toBeOK();
   }
-  const reset = await page.request.patch("/api/me", { data: { locale: "en" } });
+  const reset = await page.request.put("/api/local/settings/locale", {
+    data: { locale: "en" },
+  });
   if (reset.status() !== 401) await expect(reset).toBeOK();
 });
 
@@ -156,16 +159,11 @@ for (const locale of ["en", "zh-CN"] as const) {
       )
         violations.push(message.text());
     });
+    await expect(await openSmokeSession(page)).toBeOK();
     await expect(
-      await page.request.post("/api/auth/login", {
-        data: {
-          email: process.env.INKSTAGE_SMOKE_EMAIL,
-          password: process.env.INKSTAGE_SMOKE_PASSWORD,
-        },
+      await page.request.put("/api/local/settings/locale", {
+        data: { locale },
       }),
-    ).toBeOK();
-    await expect(
-      await page.request.patch("/api/me", { data: { locale } }),
     ).toBeOK();
     const created = await page.request.post("/api/projects", {
       data: { name: labels.project, writing_language: locale },

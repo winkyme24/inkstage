@@ -2,7 +2,8 @@ Inkstage on Windows
 
 1. Extract the entire ZIP to a folder you can write to. Open that folder
    and double-click “启动墨台 (Start Inkstage).cmd”. Your browser opens on this computer.
-   On the first start, create an account. Keep the Inkstage window open
+   On the first start, choose your interface language, add a model key if you
+   want one and create a project. Keep the Inkstage window open
    while you work. Close it to stop. If you close the browser tab, double-click
    “启动墨台 (Start Inkstage).cmd” again to reopen it.
 
@@ -14,14 +15,15 @@ Inkstage on Windows
    drive. You can do this while working. Automatic backups are made only
    when you start Inkstage. Each copy contains the whole database.
    The key file stays on this computer, so on a new computer enter your
-   model keys again. Double-click “重设密码 (Reset password).cmd” to set a new admin password.
+   model keys again. Set an optional start password in Settings. To replace a
+   forgotten start password, double-click “重设启动密码 (Reset start password).cmd”.
 
 4. To restore, close Inkstage, double-click “恢复墨台 (Restore Inkstage).cmd”, and choose a
    copy. If your copy is elsewhere, paste the address of its folder when
    asked. If the Start window says the database is missing, check whether
    you moved the folder or disconnected its drive before starting empty.
-   Restoring a copy also restores its passwords. Use
-   “重设密码 (Reset password).cmd” if you no longer know the admin password.
+   Restoring a copy also restores its start password. Use
+   “重设启动密码 (Reset start password).cmd” if you no longer know it.
    To undo a restore, choose the dated pre-restore state in that same
    list. Keep the database and its side files together. Kept copies and
    safety folders stay until you remove them by hand.

@@ -42,11 +42,9 @@
     "description": "Create a project to start writing, or bring in a project file."
   },
   "account": {
-    "title": "Account",
-    "displayName": "Signed in as {{name}}",
+    "title": "Settings",
     "language": "Interface language",
-    "security": "Password",
-    "noDisplayName": "No display name has been set."
+    "security": "Password"
   },
   "title": "Project list",
   "navigation": "Projects",

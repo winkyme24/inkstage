@@ -44,6 +44,18 @@
   border-radius: var(--radius-auth-art);
 }
 
+.shortcutGuide {
+  align-self: center;
+  min-inline-size: 0;
+  padding: var(--space-setup-form-block) var(--space-setup-form-inline);
+  font-size: var(--text-project-title);
+  line-height: var(--leading-setup-note);
+}
+
+.shortcutGuide p {
+  margin: 0 0 var(--space-2);
+}
+
 .form {
   display: grid;
   grid-template-columns: var(--layout-form-columns);
@@ -95,6 +107,20 @@
 }
 
 .actions button[type="button"]:hover {
+  background: var(--color-hover-surface);
+}
+
+.form .remove {
+  grid-column: var(--layout-form-actions-column);
+  justify-self: start;
+  margin-block-start: var(--space-2);
+  border-color: var(--fill-transparent);
+  background: var(--fill-transparent);
+  font-weight: var(--weight-normal);
+  text-decoration: underline;
+}
+
+.form .remove:hover {
   background: var(--color-hover-surface);
 }
 

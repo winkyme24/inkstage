@@ -16,7 +16,7 @@ from app.db.session import make_session_factory
 from app.services.entities import entity_writer, stored_content
 from app.services.entity_data import character_brief
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
+from tests.test_identities import login
 
 from .test_isolation import create_project
 

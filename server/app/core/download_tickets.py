@@ -64,9 +64,7 @@ class DownloadTickets:
         )
 
     def consume(self, request: Request) -> None:
-        token: str | None = getattr(request.state, "download_ticket", None)
-        if token is None:
-            return
+        token: str = getattr(request.state, "download_ticket", "")
         if not self.matches(request, getattr(request.state, "login_session_id", None)):
             raise AppError("auth.download_ticket_invalid", 403)
         # No await between lookup and removal. Only one GET can claim the ticket.

@@ -1,3 +1,4 @@
+import { openSmokeSession } from "./support/smoke-session";
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
@@ -58,28 +59,12 @@ for (const locale of ["en", "zh-CN"] as const) {
     page.setDefaultTimeout(15_000);
     const copy = words[locale];
     await page.setViewportSize({ width: 1366, height: 768 });
-    const email = process.env.INKSTAGE_SMOKE_EMAIL;
-    const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-    if (!email || !password)
-      throw new Error("Smoke account was not configured.");
+    await expect(await openSmokeSession(page)).toBeOK();
+
     await expect(
-      await page.request.post("/api/auth/login", {
-        data: {
-          email: email.replace("@", `+scene-runs-${locale.toLowerCase()}@`),
-          password,
-        },
+      await page.request.put("/api/local/settings/locale", {
+        data: { locale },
       }),
-    ).toBeOK();
-    await expect(
-      await page.request.post("/api/auth/password", {
-        data: {
-          current_password: password,
-          new_password: `${password}-scene-runs`,
-        },
-      }),
-    ).toBeOK();
-    await expect(
-      await page.request.patch("/api/me", { data: { locale } }),
     ).toBeOK();
     const credential = await page.request.post("/api/me/credentials", {
       data: {
@@ -448,16 +433,13 @@ for (const locale of ["en", "zh-CN"] as const) {
         await page.unroute(runEndpoint);
         await directionButton.click();
         await expect(directionInput).toHaveValue("只留批注");
-        await expect(await page.request.post("/api/auth/logout")).toBeOK();
-        await page.reload();
         await expect(
-          await page.request.post("/api/auth/login", {
-            data: {
-              email: email.replace("@", "+scene-runs-zh-cn@"),
-              password: `${password}-scene-runs`,
-            },
+          await page.request.delete("/api/local/session", {
+            params: { lock: false },
           }),
         ).toBeOK();
+        await page.reload();
+        await expect(await openSmokeSession(page)).toBeOK();
         await page.goto(plan + "?view=compare");
         await expect(
           page.getByRole("combobox", { name: copy.version }),

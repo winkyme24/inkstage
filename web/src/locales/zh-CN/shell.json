@@ -1,12 +1,10 @@
 {
   "skip": "跳到主要内容",
-  "accountNav": "账号导航",
+  "accountNav": "工作区导航",
   "projectNav": "项目导航",
   "moreProjectPages": "更多",
   "moreProjectPagesCurrent": "更多（包含当前页面）",
   "projects": "项目",
-  "setup": "第一次使用",
-  "setupHelp": "请按服务器的设置说明创建第一个账号，然后重新加载此页。",
   "wrongAddress": "墨台服务器不接受当前地址。如果下方显示了已配置的地址，请用它打开墨台。",
   "notFound": "找不到页面",
   "projectNotFound": "找不到项目",

@@ -216,12 +216,6 @@
       "low": "低",
       "medium": "中"
     },
-    "Role": {
-      "admin": "管理员",
-      "super_admin": "超级管理员",
-      "operator": "运营人员",
-      "user": "用户"
-    },
     "RunStatus": {
       "cancelled": "已取消",
       "failed": "失败",

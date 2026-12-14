@@ -685,7 +685,7 @@ test("the Chinese password warning states the minimum length", async ({
 }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const violations = await openFixture(page, request, "?password");
-  await page.getByRole("button", { name: "修改密码" }).click();
+  await page.getByRole("button", { name: "保存" }).click();
   const field = page.getByLabel("新密码", { exact: true });
   await expect(field).toHaveAccessibleDescription("新密码至少需要 10 个字符");
   await expect(field).toBeFocused();

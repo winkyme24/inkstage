@@ -1,3 +1,4 @@
+import { openSmokeSession, trackSmokeSession } from "./support/smoke-session";
 import { expect, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -87,7 +88,9 @@ async function shot(page: Page, file: string) {
 }
 
 test.afterEach(async ({ page }) => {
-  const reset = await page.request.patch("/api/me", { data: { locale: "en" } });
+  const reset = await page.request.put("/api/local/settings/locale", {
+    data: { locale: "en" },
+  });
   if (reset.status() !== 401) await expect(reset).toBeOK();
 });
 
@@ -96,15 +99,12 @@ test("keeps the longer source after its saved copy, reload, and close", async ({
   baseURL,
 }) => {
   test.setTimeout(120_000);
-  const login = await page.request.post("/api/auth/login", {
-    data: {
-      email: process.env.INKSTAGE_SMOKE_EMAIL,
-      password: process.env.INKSTAGE_SMOKE_PASSWORD,
-    },
-  });
+  const login = await openSmokeSession(page);
   await expect(login).toBeOK();
   await expect(
-    await page.request.patch("/api/me", { data: { locale: "en" } }),
+    await page.request.put("/api/local/settings/locale", {
+      data: { locale: "en" },
+    }),
   ).toBeOK();
   const projectResponse = await page.request.post("/api/projects", {
     data: {
@@ -203,14 +203,12 @@ test("keeps the longer source after its saved copy, reload, and close", async ({
 for (const [locale, strings] of Object.entries(languages)) {
   test(`edits the outline against SQLite in ${locale}`, async ({ page }) => {
     test.setTimeout(120_000);
-    const email = process.env.INKSTAGE_SMOKE_EMAIL;
-    const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-    const login = await page.request.post("/api/auth/login", {
-      data: { email, password },
-    });
+    const login = await openSmokeSession(page);
     await expect(login).toBeOK();
     await expect(
-      await page.request.patch("/api/me", { data: { locale } }),
+      await page.request.put("/api/local/settings/locale", {
+        data: { locale },
+      }),
     ).toBeOK();
     const created = await page.request.post("/api/projects", {
       data: { name: strings.project, writing_language: locale },
@@ -506,20 +504,33 @@ for (const [locale, strings] of Object.entries(languages)) {
     }
     if (locale === "en") {
       await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "Sign out", exact: true }).click();
-      await page
-        .getByRole("button", { name: "Keep drafts and sign out" })
-        .click();
+      const password = "invented-outline-password";
       await expect(
-        page.getByRole("heading", { name: "Sign in" }),
-      ).toBeVisible();
-      await expect(
-        await page.request.post("/api/auth/login", {
-          data: { email, password },
+        await page.request.put("/api/local/password", {
+          data: { new_password: password },
         }),
       ).toBeOK();
-      await page.goto(`/p/${project.id}?node=${node.id}`);
+      await page.reload();
+      await page
+        .getByRole("button", { name: "Lock Inkstage", exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "Keep drafts and lock Inkstage" })
+        .click();
+      await expect(
+        page.getByRole("heading", { name: "Open Inkstage", exact: true }),
+      ).toBeVisible();
+      await page.getByLabel("Start password").fill(password);
+      await page
+        .getByRole("button", { name: "Open Inkstage", exact: true })
+        .click();
       await expect(body).toHaveValue(strings.change);
+      await expect(await trackSmokeSession(page)).toBeOK();
+      await expect(
+        await page.request.put("/api/local/password", {
+          data: { current_password: password, new_password: null },
+        }),
+      ).toBeOK();
       await body.press("Control+s");
       await expect(conflict).toBeVisible();
     }

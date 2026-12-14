@@ -7,8 +7,6 @@ from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
 
 from app.core.config import SERVER_DIR, Locale, Settings
-from app.db.session import SessionDependency
-from app.services.accounts import accounts_exist
 
 router = APIRouter()
 
@@ -27,7 +25,7 @@ VERSION = project_version()
 
 class MetaResponse(BaseModel):
     version: str
-    setup_required: bool
+    network_password: bool
     public_url: str | None
     supported_locales: tuple[Locale, ...]
     default_locale: Locale
@@ -35,15 +33,12 @@ class MetaResponse(BaseModel):
 
 
 @router.get("/api/meta")
-async def meta(
-    request: Request, response: Response, session: SessionDependency
-) -> MetaResponse:
+async def meta(request: Request, response: Response) -> MetaResponse:
     settings: Settings = request.app.state.settings
-    has_accounts = await accounts_exist(session)
     response.headers["Cache-Control"] = "no-store"
     return MetaResponse(
         version=VERSION,
-        setup_required=not has_accounts,
+        network_password=settings.local_network,
         public_url=settings.public_origin,
         supported_locales=cast(tuple[Locale, ...], settings.supported_locales),
         default_locale=cast(Locale, settings.default_locale),

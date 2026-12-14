@@ -1,3 +1,4 @@
+import { openSmokeSession } from "./support/smoke-session";
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
@@ -68,7 +69,9 @@ function gate() {
 }
 
 test.afterEach(async ({ page }) => {
-  await page.request.patch("/api/me", { data: { locale: "en" } });
+  await page.request.put("/api/local/settings/locale", {
+    data: { locale: "en" },
+  });
 });
 
 for (const locale of ["en", "zh-CN"] as const) {
@@ -78,13 +81,11 @@ for (const locale of ["en", "zh-CN"] as const) {
     test.setTimeout(120_000);
     const words = labels[locale];
     await page.setViewportSize({ width: 1366, height: 768 });
-    const email = process.env.INKSTAGE_SMOKE_EMAIL;
-    const password = process.env.INKSTAGE_SMOKE_PASSWORD;
+    await expect(await openSmokeSession(page)).toBeOK();
     await expect(
-      await page.request.post("/api/auth/login", { data: { email, password } }),
-    ).toBeOK();
-    await expect(
-      await page.request.patch("/api/me", { data: { locale } }),
+      await page.request.put("/api/local/settings/locale", {
+        data: { locale },
+      }),
     ).toBeOK();
     const created = await page.request.post("/api/projects", {
       data: { name: "潮汐钟", writing_language: "zh-CN" },

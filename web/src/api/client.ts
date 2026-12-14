@@ -2,6 +2,7 @@ import createClient from "openapi-fetch";
 import type { i18n } from "i18next";
 import type { paths } from "./schema";
 import { ApiError, responseError } from "./errors";
+import { SESSION_KEY_HEADER, sessionKey } from "./session-key";
 
 function createApiClient<Paths extends object>(
   language: i18n,
@@ -41,6 +42,13 @@ function createApiClient<Paths extends object>(
   api.use({
     onRequest({ request }) {
       request.headers.set("Accept-Language", language.language);
+      const key = sessionKey();
+      if (
+        key &&
+        !request.headers.has(SESSION_KEY_HEADER) &&
+        new URL(request.url).origin === window.location.origin
+      )
+        request.headers.set(SESSION_KEY_HEADER, key);
       return sessionSignal
         ? new Request(request, {
             signal: AbortSignal.any([request.signal, sessionSignal()]),

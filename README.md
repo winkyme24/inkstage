@@ -28,7 +28,7 @@ It is in early development and already usable from start to finish: from a first
 
 ## What you can do today
 
-- **Start on Windows without installing anything.** Unzip the package, double-click `Start Inkstage.cmd`, and follow the setup in your browser. The first start asks you to create a local account and to enter a model key. Backup, restore and password-reset shortcuts are included. [Windows instructions](packaging/windows/Read%20me.txt) · [Windows builds](https://github.com/winkyme24/inkstage/actions/workflows/windows-package.yml)
+- **Start on Windows without signing in.** Unzip the package and double-click `Start Inkstage.cmd`. On your first start, choose the interface language, add a model key if you want one, and create a project. Inkstage listens on your computer by default. You can set a start password in Settings, and you need one to allow connections from other computers. [Windows instructions](packaging/windows/Read%20me.txt) · [Windows builds](https://github.com/winkyme24/inkstage/actions/workflows/windows-package.yml)
 - **Plan the story.** Projects, an outline you can nest and reorder, cards for characters, places, factions, items and lore, and a pool for ideas that have no place yet.
 - **Ask for help where you are stuck.** Point at a place in the outline and ask: how do I get from here to there, how do I make this turn believable, what does this emotion look like as an event, who is missing from the cast. You get several ways through. Edit one, adopt it into the outline, and undo it if you change your mind.
 - **Write and revise scenes.** Plan a scene, keep a working draft, save versions that are never overwritten, and choose the text that goes into the book. With a model key you can ask for approaches, a draft, a revision to your instruction, or a continuation, in the style of samples you paste.
@@ -53,7 +53,6 @@ Plans, not promises. Each arrives when its work is merged, and this page changes
 
 | Planned for the personal edition | |
 | --- | --- |
-| Open without signing in | Double-click and write. The app will answer only to your own computer; you can set a start password, and must set one before reaching it from another device |
 | A story ledger you keep | Who knows what, and since when; what has been promised to the reader; what a change to an earlier chapter affects |
 | A guide for starting from nothing | One question at a time, turning your answers into the first nodes of an outline |
 | One-command Docker start | For a machine you run yourself |
@@ -88,7 +87,7 @@ The interface is in English and Simplified Chinese, independent of the language 
 
 **This repository is the personal edition.** It is released under the AGPL, and nothing in its code is locked behind a payment.
 
-**An official web edition is planned**, for writers who would rather not install anything or manage a model key. It will contain the writing features of the personal edition, and add what the personal edition does not have: accounts and teams, review of your text by several AI reviewers, automatic checking of a story against its own facts, an AI crew that acts scenes out, learning your style, translation, advanced screenplay work, and storyboard, images, comics, audio and video. Those are built outside this repository and are not open source. A project file moves between the two editions in both directions.
+**An official web edition is planned**, for writers who would rather not install anything or manage a model key. It will contain the writing features of the personal edition, and add what the personal edition does not have: accounts and teams, review of your text by several AI reviewers, automatic checking of a story against its own facts, an AI crew that acts scenes out, learning your style, translation, advanced screenplay work, and storyboard, images, comics, audio and video. Those are built outside this repository and are not open source. A project file moves between the two editions in both directions. The same additions are also planned under a commercial licence, for an organisation that wants to run them on its own server.
 
 The personal edition will mention the web edition on one page and nowhere else. It will not show disabled buttons or interrupt your writing.
 

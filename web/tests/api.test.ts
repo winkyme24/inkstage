@@ -5,7 +5,7 @@ import { createApi, createExtensionApi } from "../src/api/client";
 import { initializeI18n } from "../src/locales/i18n";
 
 const origin = "http://inkstage.example.test";
-const me = origin + "/api/auth/me";
+const me = origin + "/api/current-user";
 const server = setupServer();
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
@@ -80,7 +80,7 @@ it("preserves the error envelope and calls the handler once", async () => {
     ),
   );
   const { api, handled } = await client();
-  await expect(api.GET("/api/auth/me")).rejects.toMatchObject({
+  await expect(api.GET("/api/current-user")).rejects.toMatchObject({
     status: 404,
     code: "not_found",
     message: "Missing.",
@@ -102,7 +102,7 @@ it.each([
   async (status, response) => {
     server.use(http.get(me, response));
     const { api, handled } = await client();
-    await expect(api.GET("/api/auth/me")).rejects.toMatchObject({
+    await expect(api.GET("/api/current-user")).rejects.toMatchObject({
       status,
       code: "unexpected",
     });
@@ -113,12 +113,12 @@ it.each([
 it("normalizes network failures and ignores aborted requests", async () => {
   server.use(http.get(me, () => HttpResponse.error()));
   const { api, handled } = await client();
-  await expect(api.GET("/api/auth/me")).rejects.toMatchObject({
+  await expect(api.GET("/api/current-user")).rejects.toMatchObject({
     status: 0,
     code: "network",
   });
   await expect(
-    api.GET("/api/auth/me", { signal: AbortSignal.abort() }),
+    api.GET("/api/current-user", { signal: AbortSignal.abort() }),
   ).rejects.toMatchObject({ name: "AbortError" });
   expect(handled).toHaveBeenCalledOnce();
 });
@@ -142,7 +142,7 @@ it.each([
       ),
     );
     const { api, handled } = await client();
-    await expect(api.GET("/api/auth/me")).rejects.toMatchObject({
+    await expect(api.GET("/api/current-user")).rejects.toMatchObject({
       code: "unexpected",
       status: 200,
     });
@@ -164,7 +164,7 @@ it("rejects an empty JSON response when its content length is zero", async () =>
     ),
   );
   const { api, handled } = await client();
-  await expect(api.GET("/api/auth/me")).rejects.toMatchObject({
+  await expect(api.GET("/api/current-user")).rejects.toMatchObject({
     code: "unexpected",
     status: 200,
   });
@@ -176,7 +176,7 @@ it("rejects a JSON-looking success body without a media type", async () => {
     http.get(me, () => new HttpResponse(new TextEncoder().encode("{}"))),
   );
   const { api, handled } = await client();
-  await expect(api.GET("/api/auth/me")).rejects.toMatchObject({
+  await expect(api.GET("/api/current-user")).rejects.toMatchObject({
     code: "unexpected",
     status: 200,
   });
@@ -202,8 +202,8 @@ it("normalizes a disconnected write response without suggesting an automatic ret
   );
   const { api, handled } = await client();
   await expect(
-    api.POST("/api/auth/login", {
-      body: { email: "writer@example.test", password: "invented" },
+    api.POST("/api/local/session", {
+      body: { token: "sample" },
     }),
   ).rejects.toMatchObject({
     code: "network",
@@ -216,16 +216,16 @@ it("normalizes a disconnected write response without suggesting an automatic ret
 it("preserves no-content and explicitly non-JSON responses", async () => {
   server.use(
     http.get(me, () => HttpResponse.text("plain")),
-    http.post(
-      origin + "/api/auth/logout",
+    http.delete(
+      origin + "/api/local/session",
       () => new HttpResponse(null, { status: 204 }),
     ),
   );
   const { api, handled } = await client();
   await expect(
-    api.GET("/api/auth/me", { parseAs: "text" }),
+    api.GET("/api/current-user", { parseAs: "text" }),
   ).resolves.toMatchObject({ data: "plain" });
-  await expect(api.POST("/api/auth/logout")).resolves.toMatchObject({
+  await expect(api.DELETE("/api/local/session")).resolves.toMatchObject({
     data: undefined,
   });
   expect(handled).not.toHaveBeenCalled();

@@ -1,3 +1,4 @@
+import { openSmokeSession } from "./support/smoke-session";
 import { expect as playwrightExpect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
@@ -63,26 +64,13 @@ for (const locale of ["zh-CN", "en"] as const) {
     const common = locale === "en" ? enCommon : zhCommon;
     const activate = (control: Locator) =>
       locale === "en" ? control.press("Enter") : control.click();
-    const email = process.env.INKSTAGE_SMOKE_EMAIL;
-    const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-    if (!email || !password)
-      throw new Error("Smoke account was not configured");
-    const login = await page.request.post("/api/auth/login", {
-      data: {
-        email: email.replace("@", `+adoption-${locale.toLowerCase()}@`),
-        password,
-      },
-    });
+    const login = await openSmokeSession(page);
     expect(login.status()).toBe(200);
-    const passwordChange = await page.request.post("/api/auth/password", {
-      data: {
-        current_password: password,
-        new_password: `${password}-adoption`,
-      },
+
+    const profile = await page.request.put("/api/local/settings/locale", {
+      data: { locale },
     });
-    expect(passwordChange.status()).toBe(204);
-    const profile = await page.request.patch("/api/me", { data: { locale } });
-    expect(profile.status()).toBe(200);
+    expect(profile.status()).toBe(204);
     const credential = await page.request.post("/api/me/credentials", {
       data: {
         provider: "anthropic",

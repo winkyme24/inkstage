@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, ConfigDict
 
 from app.core.auth import CurrentUser
@@ -14,9 +14,20 @@ class CurrentUserOutput(BaseModel):
     id: UUID
     display_name: str
     locale: Locale
+    password_change_required: bool = False
+    first_run: bool = False
+    start_password_set: bool = False
 
 
 @router.get("/api/current-user")
-async def current_user(user: CurrentUser, response: Response) -> CurrentUserOutput:
+async def current_user(
+    user: CurrentUser, request: Request, response: Response
+) -> CurrentUserOutput:
     response.headers["Cache-Control"] = "no-store"
-    return CurrentUserOutput.model_validate(user)
+    result = CurrentUserOutput.model_validate(user)
+    result.password_change_required = getattr(
+        request.state, "password_change_required", False
+    )
+    result.first_run = getattr(request.state, "first_run", False)
+    result.start_password_set = getattr(request.state, "start_password_set", False)
+    return result

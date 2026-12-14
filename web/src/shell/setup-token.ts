@@ -4,8 +4,7 @@ export function captureSetupToken(
   location: Location,
   history: History,
 ): SetupToken {
-  if (!/^\/setup\/?$/u.test(location.pathname) || !location.hash)
-    return { current: undefined };
+  if (!location.hash.startsWith("#token=")) return { current: undefined };
   const current =
     new URLSearchParams(location.hash.slice(1)).get("token") || undefined;
   history.replaceState(history.state, "", location.pathname + location.search);
@@ -14,11 +13,7 @@ export function captureSetupToken(
 
 export function watchSetupToken(token: SetupToken, changed: () => void) {
   function capture() {
-    if (
-      !/^\/setup\/?$/u.test(window.location.pathname) ||
-      !window.location.hash
-    )
-      return;
+    if (!window.location.hash.startsWith("#token=")) return;
     token.current = captureSetupToken(window.location, window.history).current;
     changed();
   }

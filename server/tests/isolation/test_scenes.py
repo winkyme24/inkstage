@@ -32,7 +32,6 @@ from app.services.scene_data import (
 )
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
-from tests.accounts.test_auth import login
 from tests.isolation.test_adoption import item_path, make_node
 from tests.isolation.test_adoption_undo import (
     adopt_at,
@@ -45,6 +44,8 @@ from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_enrich_cast import GAP, figure
 from tests.isolation.test_enrich_cast import run_tool as run_figure
 from tests.isolation.test_isolation import create_project
+from tests.test_identities import download as ticketed_download
+from tests.test_identities import login
 
 
 def writer(app, configured):
@@ -461,9 +462,10 @@ async def test_small_bundle_preserves_kept_generated_text(
         )
         assert len(full.bundle.scenes[0].versions) == 3
 
-    reply = await client.get(
+    reply = await ticketed_download(
+        client,
         f"/api/projects/{project_id}/export",
-        params={"format": "bundle", "omit_unchosen_generated": "true"},
+        {"format": "bundle", "omit_unchosen_generated": "true"},
     )
     assert reply.status_code == 200
     bundle = parse_bundle(reply.content)

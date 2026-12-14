@@ -1,6 +1,5 @@
 import asyncio
 import errno
-import hashlib
 import json
 import os
 import secrets
@@ -12,7 +11,7 @@ import sys
 import time
 import tomllib
 from collections.abc import Callable, Iterator
-from contextlib import closing, nullcontext, suppress
+from contextlib import closing, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -285,6 +284,7 @@ def test_set_outbound_proxy(
 
 def test_port_question(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with launch_server._bind("127.0.0.1", 0) as taken:
+        taken.listen()
         port = taken.getsockname()[1]
         config = configure()
         config.port = port
@@ -569,7 +569,7 @@ def test_foreign_pid_and_unrelated_http_server(home: Path) -> None:
         lambda request: httpx.Response(
             200,
             headers={launch_server._PROOF: request.headers[launch_server._CHALLENGE]},
-            json={"setup_required": True},
+            json={"token": None, "version": "sample"},
         )
     )
     with httpx.Client(transport=transport) as client:
@@ -715,7 +715,6 @@ def test_simultaneous_starts_setup_and_restart(
         first, second = spawn(), spawn()
 
         instance = _ready_instance(lock, public, first, second)
-        assert instance.setup_token and len(instance.setup_token) == 43
         primary, duplicate = (
             (first, second) if instance.pid == first.pid else (second, first)
         )
@@ -729,81 +728,76 @@ def test_simultaneous_starts_setup_and_restart(
             duplicate.communicate(timeout=90)
             duplicate_output = processes[duplicate].read_text("utf-8")
         assert duplicate.returncode == 0
-        fragment = hashlib.sha256(f"token={instance.setup_token}".encode()).hexdigest()
-        assert f"/setup {fragment}" in duplicate_output
-        assert instance.setup_token not in duplicate_output
+        assert "BROWSER http://localhost:" in duplicate_output
+        assert "setup_token" not in json.loads(lock.read_bytes())
 
         with httpx.Client(
             base_url=public, headers={"Origin": public}, trust_env=False
         ) as client:
-            assert client.get("/api/meta").json()["setup_required"] is True
-            assert client.get("/docs").status_code == 404
-            assert client.get("/redoc").status_code == 404
-            assert client.get("/openapi.json").status_code == 200
-            assert client.get("/setup").text == "<main>Sample app</main>"
-        output = stop(primary)
-        assert f"/setup {fragment}" in output
-        assert MESSAGES["en"]["origins"] in output
-        assert MESSAGES["en"]["cookies"] in output
-        assert instance.setup_token not in output
+            assert client.get("/api/meta").json()["network_password"] is False
+            canonical = {"Host": f"localhost:{port}"}
+            assert client.get("/docs", headers=canonical).status_code == 404
+            assert client.get("/redoc", headers=canonical).status_code == 404
+            assert client.get("/openapi.json", headers=canonical).status_code == 200
+            alias = client.get("/")
+            assert alias.status_code == 307
+            assert alias.headers["location"] == f"http://localhost:{port}/"
 
-        restarted = spawn()
-        next_instance = _ready_instance(lock, public, restarted)
-        assert (
-            next_instance.setup_token
-            and next_instance.setup_token != instance.setup_token
-        )
-        windows = sys.platform == "win32"
-        # A second launcher may be reading the old lock as setup finishes.
-        with (
-            open_private(lock) if windows else nullcontext(),
-            httpx.Client(
-                base_url=public, headers={"Origin": public}, trust_env=False
-            ) as client,
-        ):
-            signup = client.post(
-                "/api/setup",
-                json={
-                    "token": next_instance.setup_token,
-                    "email": "admin@example.test",
-                    "password": secrets.token_urlsafe(16),
-                    "display_name": "Sample",
-                    "locale": "en",
-                },
-            )
-            assert signup.status_code in {200, 201}
-            assert client.get("/api/meta").json()["setup_required"] is False
-            if windows:
-                blocked = lock.with_name("record-blocked")
-                _wait(
-                    "a blocked lock update",
-                    lambda: True if blocked.is_file() else None,
-                    restarted,
-                )
+        def handoff(state: Instance, client: httpx.Client) -> str:
+            reply = launch_server.request_handoff(state, client)
+            assert reply is not None and reply[0] is not None
+            return reply[0]
 
-        def token_cleared() -> Instance | None:
-            state = launch_server._read_instance(lock)
-            return state if state is not None and state.setup_token is None else None
+        with httpx.Client(
+            base_url=public, headers={"Origin": public}, trust_env=False
+        ) as client:
+            token = handoff(instance, client)
+            started = client.post("/api/local/session", json={"token": token})
+            assert started.status_code == 200
+            client.headers["X-Inkstage-Session-Key"] = started.json()["session_key"]
+            user = client.get(
+                "/api/current-user",
+                headers={"Cookie": started.headers["set-cookie"].split(";")[0]},
+            ).json()["id"]
+            cookie_name = next(iter(client.cookies))
+            output = stop(primary)
+            assert "BROWSER http://localhost:" in output
+            assert MESSAGES["en"]["origins"] in output
+            assert MESSAGES["en"]["cookies"] in output
+            assert token not in output + duplicate_output
 
-        _wait("setup token removal", token_cleared, restarted)
-        output = stop(restarted)
-        assert next_instance.setup_token not in output
+            restarted = spawn()
+            restarted_instance = _ready_instance(lock, public, restarted)
+            assert handoff(restarted_instance, client) != token
+            # The configured Secure cookie is not sent on loopback HTTP by HTTPX.
+            assert client.get("/api/current-user").status_code == 401
+            stop(restarted)
+
         reset_value = secrets.token_urlsafe(16)
         monkeypatch.setattr("app.launch.getpass.getpass", lambda _: reset_value)
         assert launch.main(["reset-password"]) == 0
         migrated = spawn()
         ready = _ready_instance(lock, public, migrated)
-        assert ready.setup_token is None
         with httpx.Client(
             base_url=public, headers={"Origin": public}, trust_env=False
         ) as client:
-            assert (
-                client.post(
-                    "/api/auth/login",
-                    json={"email": "admin@example.test", "password": reset_value},
-                ).status_code
-                == 200
+            token = handoff(ready, client)
+            result = client.post("/api/local/session", json={"token": token})
+            assert result.status_code == 200 and result.json()["challenge"]
+            opened = client.post(
+                "/api/local/session/password",
+                json={"challenge": result.json()["challenge"], "password": reset_value},
             )
+            assert opened.status_code == 200
+            assert next(iter(client.cookies)) == cookie_name
+            profile = client.get(
+                "/api/current-user",
+                headers={
+                    "X-Inkstage-Session-Key": opened.json()["session_key"],
+                    "Cookie": f"{cookie_name}={client.cookies[cookie_name]}",
+                },
+            )
+            assert profile.json()["id"] == user
         stop(migrated)
     finally:
         for process in processes:

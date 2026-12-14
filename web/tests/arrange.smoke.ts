@@ -1,3 +1,4 @@
+import { openSmokeSession } from "./support/smoke-session";
 import { expect } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,28 +13,14 @@ test("compares, adopts and undoes an ordering while protecting a changed piece",
   page,
 }) => {
   test.setTimeout(120_000);
-  const email = process.env.INKSTAGE_SMOKE_EMAIL;
-  const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-  if (!email || !password) throw new Error("Smoke account is unavailable.");
+  expect((await openSmokeSession(page)).status()).toBe(200);
+
   expect(
     (
-      await page.request.post("/api/auth/login", {
-        data: { email: email.replace("@", "+arrange@"), password },
+      await page.request.put("/api/local/settings/locale", {
+        data: { locale: "zh-CN" },
       })
-    ).status(),
-  ).toBe(200);
-  expect(
-    (
-      await page.request.post("/api/auth/password", {
-        data: {
-          current_password: password,
-          new_password: password + "-arrange",
-        },
-      })
-    ).status(),
-  ).toBe(204);
-  expect(
-    (await page.request.patch("/api/me", { data: { locale: "zh-CN" } })).ok(),
+    ).ok(),
   ).toBe(true);
   expect(
     (

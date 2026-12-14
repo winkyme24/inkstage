@@ -41,7 +41,7 @@ async def test_public_metadata(
     assert response.headers["cache-control"] == "no-store"
     assert response.json() == {
         "version": version,
-        "setup_required": role is None,
+        "network_password": False,
         "public_url": None,
         "supported_locales": ["zh-CN", "en"],
         "default_locale": "zh-CN",
@@ -72,7 +72,7 @@ async def test_forced_password_change_can_load_meta_and_web(
         assert blocked.json()["error"]["code"] == "auth.password_change_required"
         metadata = await client.get("/api/meta")
         assert metadata.status_code == 200
-        assert metadata.json()["setup_required"] is False
+        assert metadata.json()["network_password"] is False
         assert (await client.get("/api/missing")).status_code == 404
         assert (await client.get("/password")).text == "<main>Sample app</main>"
 
@@ -102,6 +102,7 @@ async def test_public_url_controls_login_origin_and_cookie(
         ),
     )
     app = create_app(configured)
+    configured.local_network = secure
     user = await account_factory()
     credentials = {"email": user.email, "password": SAMPLE_PASSWORD}
     async with (

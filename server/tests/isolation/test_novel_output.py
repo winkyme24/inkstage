@@ -15,11 +15,11 @@ from app.outputs.contracts import (
 from app.services.scene_data import ScenePlan, VersionText
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
-from tests.accounts.test_auth import login
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_isolation import OUTPUT_ROUTES, OUTPUTS_PATH, create_project
 from tests.isolation.test_scene_api import make_scene, path, send
 from tests.isolation.test_scenes import writer
+from tests.test_identities import login
 
 
 def novel_path(project):

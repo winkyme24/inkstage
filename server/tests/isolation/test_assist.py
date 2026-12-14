@@ -43,7 +43,7 @@ from app.services.credentials import CredentialRepository
 from app.services.projects import project_writer
 from app.services.scene_context_data import SCENE_RUN_TOOLS
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
+from tests.test_identities import login
 
 PREFIX = "/api/projects/{project_id}/assist/runs"
 ADOPTIONS = "/api/projects/{project_id}/assist/adoptions"
@@ -792,7 +792,9 @@ async def test_output_truncation(configured, client):
     assert detail["error_code"] == "assist.output_truncated"
     messages = fake.app.state.messages
     assert detail["error_message"] == messages["en"][detail["error_code"]]
-    assert (await client.patch("/api/me", json={"locale": "zh-CN"})).status_code == 200
+    assert (
+        await client.put("/api/local/settings/locale", json={"locale": "zh-CN"})
+    ).status_code == 204
     headers = {"Accept-Language": "en"}
     translated = {**detail, "error_message": messages["zh-CN"][detail["error_code"]]}
     assert (await client.get(path, headers=headers)).json() == translated

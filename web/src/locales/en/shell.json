@@ -1,12 +1,10 @@
 {
   "skip": "Skip to main content",
-  "accountNav": "Account navigation",
+  "accountNav": "Workspace navigation",
   "projectNav": "Project navigation",
   "moreProjectPages": "More",
   "moreProjectPagesCurrent": "More (contains the current page)",
   "projects": "Projects",
-  "setup": "First-time setup",
-  "setupHelp": "Create the first account using the server's setup instructions, then reload this page.",
   "wrongAddress": "This address is not accepted by the Inkstage server. Open Inkstage at the configured address below, if shown.",
   "notFound": "Page not found",
   "projectNotFound": "Project not found",

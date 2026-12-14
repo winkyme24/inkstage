@@ -50,10 +50,10 @@ from app.services.scene_data import (
 )
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
-from tests.accounts.test_auth import login
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_scene_api import path, send
 from tests.isolation.test_scenes import start_run, writer
+from tests.test_identities import login
 
 
 def node(title, body="", *, parent=None, pinned=False, state="rough"):

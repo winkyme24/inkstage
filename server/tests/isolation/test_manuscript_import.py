@@ -28,9 +28,10 @@ from app.services.projects import ProjectChildRepository, project_writer
 from app.services.scene_data import ScenePlan, VersionText
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
-from tests.accounts.test_auth import login
 from tests.isolation.test_isolation import create_project
 from tests.isolation.test_manuscript_reader import document, paragraph
+from tests.test_identities import download as ticketed_download
+from tests.test_identities import login
 
 
 @pytest.fixture
@@ -577,8 +578,8 @@ async def test_restore_imported_chapters_in_a_different_order(
     assert removal.json()["removed_scene_ids"] == scene_ids
 
     if seed == 13:
-        bundle = await client.get(
-            f"{root}/export", params={"format": "bundle", "history": True}
+        bundle = await ticketed_download(
+            client, f"{root}/export", {"format": "bundle", "history": True}
         )
         assert bundle.status_code == 200, bundle.text
         copied = await client.post("/api/projects/import", json=bundle.json())
@@ -863,8 +864,8 @@ async def test_manuscript_receipts_migrate_with_history_and_stay_out_of_bundles(
             scene.id, adapted_id
         )
         assert adapted.source_version_id == prose_id
-    bundle = await client.get(
-        f"{root}/export", params={"format": "bundle", "history": True}
+    bundle = await ticketed_download(
+        client, f"{root}/export", {"format": "bundle", "history": True}
     )
     assert bundle.status_code == 200, bundle.text
     assert all(

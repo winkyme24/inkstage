@@ -1,10 +1,15 @@
+import asyncio
 import logging
 from pathlib import Path
+from unittest.mock import Mock
 
+import h11
 import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic import HttpUrl
 from starlette.types import Receive, Scope, Send
+from uvicorn.protocols.http.flow_control import FlowControl
+from uvicorn.protocols.http.h11_impl import RequestResponseCycle
 
 from app.core.config import Settings
 from app.main import create_app
@@ -38,6 +43,7 @@ async def test_protection_uses_listener_port_and_configured_proxy_origin(
     (tmp_path / "index.html").write_text("Sample page", encoding="utf-8")
     settings.web_dir = tmp_path
     settings.public_url = HttpUrl("https://inkstage.example")
+    settings.local_network = True
     settings.allowed_origins = ("https://inkstage.example",)
     app = create_app(settings)
 
@@ -68,6 +74,7 @@ async def test_protection_uses_listener_port_and_configured_proxy_origin(
             )
             assert denied.json()["error"]["code"] == "auth.origin_not_allowed"
         settings.public_url = None
+        settings.local_network = False
         assert (await client.get("/")).json()["error"][
             "code"
         ] == "auth.host_not_allowed"
@@ -105,18 +112,59 @@ async def test_origin_and_fetch_metadata_apply_only_to_api(
         ).status_code == 404
 
 
-def test_uvicorn_access_log_omits_query(
+async def test_uvicorn_access_log_omits_query(
     settings: Settings, caplog: pytest.LogCaptureFixture
 ) -> None:
-    create_app(settings)
+    app = create_app(settings)
+    connection = h11.Connection(h11.SERVER)
+    path = b"/api/absent"
+    query = b"ticket=sample-ticket"
+    connection.receive_data(
+        b"GET " + path + b"?" + query + b" HTTP/1.1\r\nHost: 127.0.0.1:8000\r\n\r\n"
+    )
+    parsed = connection.next_event()
+    assert isinstance(parsed, h11.Request)
+    protocol = Mock(spec=asyncio.Transport)
+    cycle = RequestResponseCycle(
+        scope={
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": path.decode(),
+            "raw_path": path,
+            "query_string": query,
+            "root_path": "",
+            "headers": list(parsed.headers),
+            "server": ("127.0.0.1", 8000),
+            "client": ("127.0.0.1", 8001),
+        },
+        conn=connection,
+        transport=protocol,
+        flow=FlowControl(protocol),
+        logger=logging.getLogger("uvicorn.error"),
+        access_logger=logging.getLogger("uvicorn.access"),
+        access_log=True,
+        default_headers=[],
+        message_event=asyncio.Event(),
+        on_response=lambda: None,
+    )
     with caplog.at_level(logging.INFO, logger="uvicorn.access"):
-        logging.getLogger("uvicorn.access").info(
-            '%s - "%s %s HTTP/%s" %d',
-            "127.0.0.1",
-            "GET",
-            "/api/projects/sample/export?format=bundle&ticket=sample-ticket",
-            "1.1",
-            200,
-        )
-    assert "/api/projects/sample/export HTTP/1.1" in caplog.text
+        await cycle.run_asgi(app)
+    assert "/api/absent HTTP/1.1" in caplog.text
     assert "sample-ticket" not in caplog.text
+
+
+async def test_websocket_denied_before_routing(settings: Settings) -> None:
+    app = create_app(settings)
+    messages = []
+
+    async def receive() -> dict:
+        raise AssertionError("Unexpected receive")
+
+    async def send(message: dict) -> None:
+        messages.append(message)
+
+    await app({"type": "websocket"}, receive, send)
+    assert messages == [{"type": "websocket.close", "code": 1008}]

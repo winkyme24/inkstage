@@ -589,8 +589,8 @@ it.each(["discard", "leave"])(
         write(await request.json());
         return HttpResponse.json(current);
       }),
-      http.post(
-        url("/api/auth/logout"),
+      http.delete(
+        url("/api/local/session"),
         () => new HttpResponse(null, { status: 204 }),
       ),
     );
@@ -613,7 +613,7 @@ it.each(["discard", "leave"])(
     }
     current = { ...current, text: "A newer sentence from a second window." };
     await userEvent.click(
-      await screen.findByRole("button", { name: "Sign out" }),
+      await screen.findByRole("button", { name: "Lock Inkstage" }),
     );
     const store = await getDraftStore();
     const scope = {
@@ -629,13 +629,15 @@ it.each(["discard", "leave"])(
         }),
       );
       await userEvent.click(
-        dialog.getByRole("button", { name: "Keep drafts and sign out" }),
+        dialog.getByRole("button", { name: "Keep drafts and lock Inkstage" }),
       );
       expect(store.list(account.id, scope)).toHaveLength(1);
     } else {
       expect(store.list(account.id, scope)).toEqual([]);
     }
-    await screen.findByRole("heading", { name: "Sign in" });
+    await screen.findByRole("heading", {
+      name: "Open Inkstage from its shortcut",
+    });
     expect(write).not.toHaveBeenCalled();
   },
   30_000,

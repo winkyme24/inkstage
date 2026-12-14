@@ -1,4 +1,5 @@
-﻿import { expect as assertion } from "@playwright/test";
+import { openSmokeSession } from "./support/smoke-session";
+import { expect as assertion } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -96,13 +97,11 @@ for (const locale of ["en", "zh-CN"] as const) {
         ? { width: 1366, height: 768 }
         : { width: 1920, height: 1080 },
     );
-    const email = process.env.INKSTAGE_SMOKE_EMAIL;
-    const password = process.env.INKSTAGE_SMOKE_PASSWORD;
+    await expect(await openSmokeSession(page)).toBeOK();
     await expect(
-      await page.request.post("/api/auth/login", { data: { email, password } }),
-    ).toBeOK();
-    await expect(
-      await page.request.patch("/api/me", { data: { locale } }),
+      await page.request.put("/api/local/settings/locale", {
+        data: { locale },
+      }),
     ).toBeOK();
     const created = await page.request.post("/api/projects", {
       data: { name: "港口灯标", writing_language: locale },
@@ -281,7 +280,9 @@ for (const locale of ["en", "zh-CN"] as const) {
       expect(failures).toEqual([]);
     } finally {
       await expect(await page.request.delete(path)).toBeOK();
-      await page.request.patch("/api/me", { data: { locale: "en" } });
+      await page.request.put("/api/local/settings/locale", {
+        data: { locale: "en" },
+      });
     }
   });
 }
@@ -291,16 +292,11 @@ test("reviews doubtful splits in a 500-chapter manuscript at both design sizes",
 }) => {
   test.setTimeout(180_000);
   const words = labels["zh-CN"];
+  await expect(await openSmokeSession(page)).toBeOK();
   await expect(
-    await page.request.post("/api/auth/login", {
-      data: {
-        email: process.env.INKSTAGE_SMOKE_EMAIL,
-        password: process.env.INKSTAGE_SMOKE_PASSWORD,
-      },
+    await page.request.put("/api/local/settings/locale", {
+      data: { locale: "zh-CN" },
     }),
-  ).toBeOK();
-  await expect(
-    await page.request.patch("/api/me", { data: { locale: "zh-CN" } }),
   ).toBeOK();
   const created = await page.request.post("/api/projects", {
     data: { name: "雾港巡灯", writing_language: "zh-CN" },
@@ -426,6 +422,8 @@ test("reviews doubtful splits in a 500-chapter manuscript at both design sizes",
     await expect(page.getByText(/第250章 灯标250 · 第 .* 行/u)).toBeVisible();
   } finally {
     await expect(await page.request.delete(path)).toBeOK();
-    await page.request.patch("/api/me", { data: { locale: "en" } });
+    await page.request.put("/api/local/settings/locale", {
+      data: { locale: "en" },
+    });
   }
 });

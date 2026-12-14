@@ -9,14 +9,22 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.append_only import AppendOnlyMixin
 from app.core.config import Settings
+from app.core.identity.email import EmailIdentity
 from app.core.permissions import Role
 from app.core.security import Passwords
 from app.db.base import Base
 from app.db.models.accounts import Status, User
 from app.db.session import make_engine, make_session_factory
+from tests.test_identities import install_identity
 
 SAMPLE_PASSWORD = "invented-pass-123"
 AccountFactory = Callable[..., Awaitable[User]]
+
+
+@pytest.fixture(autouse=True)
+def legacy_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Keep testing the unmounted implementation until P3 removes it.
+    install_identity(monkeypatch, EmailIdentity)
 
 
 async def clear_postgresql_accounts(url: str) -> None:

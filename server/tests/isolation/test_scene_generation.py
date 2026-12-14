@@ -23,7 +23,6 @@ from app.services.assist.runs import (
 from app.services.credentials import CredentialRepository
 from app.services.scene_data import ScenePlan
 from app.services.scenes import SceneStore
-from tests.accounts.test_auth import login
 from tests.isolation.test_assist import (
     PREFIX,
     run_poll_deadline,
@@ -33,6 +32,7 @@ from tests.isolation.test_assist import (
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_scene_api import make_scene, path, send
 from tests.isolation.test_scenes import generated, writer
+from tests.test_identities import login
 
 
 @dataclass

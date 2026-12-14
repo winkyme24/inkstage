@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.db.models import OutlineNode
 from app.services.outline import POSITION_GAP
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
+from tests.test_identities import login
 
 from .test_adoption import outline_url
 from .test_adoption_records import Configured
