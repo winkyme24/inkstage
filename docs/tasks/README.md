@@ -85,6 +85,7 @@
 | Project deletion waits | [Task 100](100-deletion-wait.md). |
 | The router behind `Payer` | [Task 101](101-payer.md). |
 | Core suite with installed extension tables | [Task 102](102-suite-with-extension-tables.md). |
+| Sign-in for an extension's identity | [Task 104](104-sign-in-seam.md). |
 | Core services for an extension identity | [Task 105](105-identity-services.md). |
 | Frontend and packaging | See the [frontend build order](../design/frontend.md#13-build-order). |
 | Scene workbench | See the [workbench build order](../design/scene-workbench.md#14-build-order). |

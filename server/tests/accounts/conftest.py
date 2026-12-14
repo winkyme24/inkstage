@@ -104,12 +104,14 @@ def account_factory(
         must_change: bool = False,
         status: Status = Status.ACTIVE,
         locale: str = "en",
+        onboarded: bool = True,
     ) -> User:
         async with make_session_factory(engine).begin() as session:
             user = User(
                 email=email or f"{uuid4().hex}@example.test",
                 password_hash=await passwords.hash(SAMPLE_PASSWORD),
                 display_name="Invented sample",
+                onboarded=onboarded,
                 role=role,
                 status=status,
                 locale=locale,

@@ -340,7 +340,7 @@ The ledger and `guide` are core work and follow their own designs, not this orde
 
 **Identity records.** Use `app.core.identity` in the caller's write transaction. The caller locks an existing user before changing account state, issuing a session or revoking sessions. The services leave commit and rollback to the caller. The extension owns authentication and account management policy.
 
-- `create_user` creates an enabled user from a display name and locale, with a persistent id and no access through the shipped identities.
+- `create_user` creates an enabled user ready for first run from a display name and locale, with a persistent id and no access through the shipped identities.
 - `lock_user` locks and refreshes the user in the write transaction and reports a missing id as `not_found`.
 - `set_user_enabled` changes the user's enabled state and revokes all sessions in the same transaction when disabling.
 - `create_session` stores the token hash, key hash and expiration for an enabled user and returns the persisted session id.
@@ -391,6 +391,17 @@ An extension's screens are **compiled into the web app at build time, from a fol
 - **Features hook.** `useFeatures()` reads `GET /api/features` once per session, and only when a registered navigation entry or route names a feature. The core registers none, so the public build still makes no request.
 - **Navigation.** An entry that names a feature is shown when the server reports that feature in any state, `locked` included, and hidden when the server does not know it. This replaces today's rule of hiding locked entries, which would hide results the user is entitled to read (section 5).
 - **Inside core screens.** Step 1 gives an extension its own pages, navigation entries and header actions. A place inside a core screen (for example beside a scene's text) is added to the shell as one named registry at a time, when a module's design asks for it. A core screen renders nothing where no extension has registered.
+
+### Sign-in for an extension's identity
+
+An overlay that supplies the frontend for the server's selected `Identity` calls `registerSignIn` from one of its discovered `*.route.tsx` modules in `extensions` mode. The app rejects a second registration at startup. Supply these parts through `shell/sign-in`.
+
+- `Screen` is shown while signed out. After the identity's sign-in request succeeds, call `signedIn(key)` with the issued session key, or `signedIn(null)` for an identity without a separate key. The shell stores it and reads `GET /api/current-user` to confirm the session. If `signedIn` returns `false`, the screen should end the newly issued session and show its storage error.
+- `sessionKey` supplies synchronous `read()` and `write(key)` functions for the key only. `write(null)` removes it and `write` reports whether it succeeded. The shared clients use the key for same-origin API requests, including streams. The shell removes it on sign-out and when it learns the session has expired. The identity owns cookie and session issuance, verification and revocation.
+- `signOut` supplies a translated `labelKey` and a `perform(api)` function that ends the identity's server session. The shell offers to flush unsaved drafts before calling it, then clears session state and returns to the signed-out screen on success. Saved local drafts stay scoped to their author.
+- Optional `Gate` wraps the signed-in shell, including first run. It receives `user`, `children`, a `signOut` control and `refresh()`, which rereads the current user after an identity-specific step. Render `children` once the account is ready and keep the route in place while the step runs. The identity enforces the step on the server and allows `GET /api/meta`, `GET /api/current-user`, and its own step and sign-out routes while the account is gated. A password-change flow can use `password_change_required` in the current-user answer and `auth.password_change_required` for requests that encounter that requirement during the session.
+
+The overlay sign-in replaces the launcher handoff, shortcut screen, start-password settings and local lock action. Locale and first-run completion belong to the current user. The core's `create_user` service initializes new users for the wizard. The shell reads `first_run` from `GET /api/current-user`, sets the interface language through `PUT /api/current-user/locale`, and completes first run through `POST /api/current-user/setup-complete`. An identity using the core session service sets `request.state.core_login_session_id` to the authenticated session UUID so preference writes can recheck it under the user lock. The personal edition retains its existing URLs and uses the same stored preferences.
 
 Considered and not taken: loading an extension's script at run time from the server (two copies of React to reconcile, a content-security policy to loosen, no shared type check, and a path by which a database or server setting loads code); publishing the core web app as a library that the extension builds against (it would turn the shell's internals into a public API to keep stable). Copying into the tree costs one copy step and gives one build, one type check and one set of rules.
 

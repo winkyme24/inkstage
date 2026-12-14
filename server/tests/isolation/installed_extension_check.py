@@ -50,8 +50,12 @@ async def test_installed_identity_signs_in_management_account(
 ) -> None:
     user = await account_factory(management=True, locale="zh-CN")
     assert (await login(client, user.id)).json() == {"management": True}
-    assert (await client.get("/api/current-user")).json()["id"] == str(user.id)
-    assert (await client.get("/api/current-user")).json()["locale"] == "zh-CN"
+    profile = (await client.get("/api/current-user")).json()
+    assert profile["id"] == str(user.id)
+    assert profile["locale"] == "zh-CN"
+    assert profile["first_run"] is True
+    assert (await client.post("/api/current-user/setup-complete")).status_code == 204
+    assert (await client.get("/api/current-user")).json()["first_run"] is False
     assert (await client.post("/api/local/session")).status_code == 404
     async with make_session_factory(engine)() as session:
         (entry,) = await read_entries(session)

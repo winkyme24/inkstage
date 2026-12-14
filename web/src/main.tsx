@@ -4,12 +4,15 @@ import { BrowserRouter } from "react-router";
 import { initializeI18n } from "./locales/i18n";
 import { App } from "./shell/App";
 import { captureSetupToken } from "./shell/setup-token";
+import { registeredSignIn } from "./shell/sign-in";
 import { registerExtensionRoutes } from "./register-features";
 import "./styles/tokens.css";
 import "./styles/base.css";
 
-const setupToken = captureSetupToken(window.location, window.history);
 await registerExtensionRoutes();
+const setupToken = registeredSignIn()
+  ? undefined
+  : captureSetupToken(window.location, window.history);
 const i18n = await initializeI18n(navigator.language);
 
 function updateDocumentLanguage(language: string) {

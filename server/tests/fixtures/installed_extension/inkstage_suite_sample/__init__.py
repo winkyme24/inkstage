@@ -79,7 +79,9 @@ class SampleIdentity:
         ).one_or_none()
         if row is None:
             return None
-        user, request.state.login_session_id = row
+        user, login_id = row
+        request.state.login_session_id = login_id
+        request.state.core_login_session_id = login_id
         return user
 
     async def check_request(self, request: Request, user: User | None) -> None:

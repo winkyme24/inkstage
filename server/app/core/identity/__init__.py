@@ -35,6 +35,7 @@ async def create_user(session: AsyncSession, *, display_name: str, locale: str) 
         role=Role.USER,
         display_name=display_name,
         locale=locale,
+        onboarded=False,
     )
     session.add(user)
     await session.flush()
