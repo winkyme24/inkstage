@@ -8,12 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.audit import ExtensionAudit, read_entries
 from app.core.errors import AppError
-from app.core.identity.local import LocalStartupError, prepare_owner
-from app.core.security import token_digest
-from app.db.base import utc_now
-from app.db.models.accounts import LoginSession, Status, User
-from app.db.session import make_session_factory, make_write_session_factory
-from app.services.identity import (
+from app.core.identity import (
     create_session,
     create_user,
     lock_user,
@@ -21,6 +16,11 @@ from app.services.identity import (
     revoke_sessions,
     set_user_enabled,
 )
+from app.core.identity.local import LocalStartupError, prepare_owner
+from app.core.security import token_digest
+from app.db.base import utc_now
+from app.db.models.accounts import LoginSession, Status, User
+from app.db.session import make_session_factory, make_write_session_factory
 
 pytestmark = pytest.mark.usefixtures("replace_extension_entry_points")
 

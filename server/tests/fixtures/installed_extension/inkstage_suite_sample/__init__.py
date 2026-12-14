@@ -17,7 +17,7 @@ from app.ai.payer import Payer
 from app.core.audit import ExtensionAudit
 from app.core.auth import CurrentUser
 from app.core.errors import AppError
-from app.core.identity import Identity
+from app.core.identity import Identity, create_session, create_user, lock_user
 from app.core.ownership import ProjectChildMixin
 from app.core.security import token_digest
 from app.db.base import Base, utc_now
@@ -25,7 +25,6 @@ from app.db.models.accounts import LoginSession, Status, User
 from app.db.models.projects import project_child_constraints
 from app.db.session import SessionDependency, WriteSession
 from app.extensions import EXTENSION_API, Core, FeatureState
-from app.services.identity import create_session, create_user, lock_user
 from app.services.projects import project_children
 from tests.isolation.registry import IsolationContribution, Resource
 

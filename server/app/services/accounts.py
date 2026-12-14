@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit
 from app.core.errors import AppError
+from app.core.identity import revoke_sessions
 from app.core.permissions import (
     Account,
     Role,
@@ -14,7 +15,6 @@ from app.core.permissions import (
 )
 from app.core.security import Passwords
 from app.db.models.accounts import Status, User
-from app.services.identity import revoke_sessions
 
 
 def normalize_email(email: str) -> str:

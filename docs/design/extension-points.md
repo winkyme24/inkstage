@@ -338,7 +338,7 @@ The ledger and `guide` are core work and follow their own designs, not this orde
 
 `startup(core)` is called once, after the core's own recovery of interrupted work and before the server accepts requests. `Core` gives the objects core routes already use: the read and write session factories, the model router (and through it metering), the runner and the settings. In `startup` an extension settles what a crash left open in its own tables: runs still marked running, and reservations (section 7, rule 8).
 
-**Identity records.** Use `app.services.identity` in the caller's write transaction. The caller locks an existing user before changing account state, issuing a session or revoking sessions. The services leave commit and rollback to the caller. The extension owns authentication and account management policy.
+**Identity records.** Use `app.core.identity` in the caller's write transaction. The caller locks an existing user before changing account state, issuing a session or revoking sessions. The services leave commit and rollback to the caller. The extension owns authentication and account management policy.
 
 - `create_user` creates an enabled user from a display name and locale, with a persistent id and no access through the shipped identities.
 - `lock_user` locks and refreshes the user in the write transaction and reports a missing id as `not_found`.

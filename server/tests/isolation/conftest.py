@@ -4,11 +4,11 @@ from importlib import import_module
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.core.identity import create_user
 from app.core.permissions import Role
 from app.db.models import User
 from app.db.session import make_write_session_factory
 from app.extensions.loader import LoadedExtension, discover_extensions
-from app.services.identity import create_user
 from tests.accounts.conftest import account_db, migrated_account_tables, passwords
 from tests.isolation.registry import AccountFactory, extension_contributions
 from tests.test_identities import IsolationIdentity, with_identity

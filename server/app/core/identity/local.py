@@ -19,13 +19,13 @@ from app.core.auth import CurrentUser
 from app.core.config import Locale, Settings
 from app.core.download_tickets import DownloadTickets
 from app.core.errors import AppError
+from app.core.identity import create_session, revoke_session, revoke_sessions
 from app.core.permissions import Role
 from app.core.security import LoginThrottle, Passwords, token_digest
 from app.core.user_text import reject_controls
 from app.db.base import utc_now
 from app.db.models.accounts import LoginSession, Status, User
 from app.db.session import SessionDependency, WriteSession, WriteSessions, write_session
-from app.services.identity import create_session, revoke_session, revoke_sessions
 
 SESSION_KEY_HEADER = "X-Inkstage-Session-Key"
 _HANDOFF_TTL = 30
