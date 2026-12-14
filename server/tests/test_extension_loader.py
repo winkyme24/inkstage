@@ -126,13 +126,15 @@ async def test_rejects_two_identity_providers(
             pytest.fail("Startup must fail")
 
 
+@pytest.mark.parametrize("path", ["/api/projects", "/api/current-user"])
 def test_identity_cannot_mount_outside_its_routes(
     monkeypatch: pytest.MonkeyPatch,
+    path: str,
 ) -> None:
     identity = SampleIdentity()
     router = APIRouter()
 
-    @router.get("/api/projects")
+    @router.get(path)
     async def endpoint() -> None:
         pass
 
@@ -312,7 +314,9 @@ async def test_registration_is_lifespan_local_and_preserves_web_fallback(
             assert {"/api/features", "/api/extensions"} <= exported.keys()
             assert path not in exported
             async with AsyncClient(
-                transport=ASGITransport(app=app), base_url="http://test"
+                transport=ASGITransport(app=app),
+                base_url="http://127.0.0.1:8000",
+                headers={"Origin": "http://127.0.0.1:8000"},
             ) as client:
                 assert (await client.get("/sample-page")).text == "Sample app"
                 assert (await client.get("/api/health")).status_code == 200

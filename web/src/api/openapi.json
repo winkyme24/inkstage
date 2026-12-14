@@ -1564,6 +1564,29 @@
         "title": "CredentialUsage",
         "type": "object"
       },
+      "CurrentUserOutput": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "locale"
+        ],
+        "title": "CurrentUserOutput",
+        "type": "object"
+      },
       "DeletedEntityOutput": {
         "properties": {
           "deleted_at": {
@@ -1946,6 +1969,33 @@
           "lines"
         ],
         "title": "DoubtfulScreenplayLines",
+        "type": "object"
+      },
+      "DownloadTicketInput": {
+        "properties": {
+          "query": {
+            "maxLength": 65536,
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "DownloadTicketInput",
+        "type": "object"
+      },
+      "DownloadTicketOutput": {
+        "properties": {
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket"
+        ],
+        "title": "DownloadTicketOutput",
         "type": "object"
       },
       "DraftResponse": {
@@ -11445,6 +11495,24 @@
         "summary": "Change Password"
       }
     },
+    "/api/current-user": {
+      "get": {
+        "operationId": "current_user_api_current_user_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUserOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Current User"
+      }
+    },
     "/api/extensions": {
       "get": {
         "operationId": "list_extensions_api_extensions_get",
@@ -13821,6 +13889,56 @@
           }
         },
         "summary": "Download"
+      }
+    },
+    "/api/projects/{project_id}/export/ticket": {
+      "post": {
+        "operationId": "issue_download_ticket_api_projects__project_id__export_ticket_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadTicketInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadTicketOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Issue Download Ticket"
       }
     },
     "/api/projects/{project_id}/ideas": {

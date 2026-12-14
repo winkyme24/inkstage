@@ -20,7 +20,12 @@ import {
 useTestServer();
 beforeEach(() => {
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-  server.use(http.get(url("/api/extensions"), () => HttpResponse.json([])));
+  server.use(
+    http.get(url("/api/extensions"), () => HttpResponse.json([])),
+    http.post(url(exportPath + "/ticket"), () =>
+      HttpResponse.json({ ticket: "sample-ticket" }, { status: 201 }),
+    ),
+  );
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -30,7 +35,9 @@ const exportPath = `/api/projects/${project.id}/export`;
 const outlinePath = `/api/projects/${project.id}/outline/nodes`;
 const cardsPath = `/api/projects/${project.id}/entities`;
 const copyId = "00000000-0000-4000-8000-000000000004";
-const nativeDownload = () => document.querySelector("a[download]");
+const nativeDownload = () =>
+  vi.mocked(HTMLAnchorElement.prototype.click).mock.contexts.at(-1) as
+    HTMLAnchorElement | undefined;
 
 async function renderTransfer() {
   mockProject();
@@ -90,7 +97,16 @@ test.each(["empty", "no stored results", "unreachable", "unreadable"])(
 
 test("downloads Markdown from the GET address and points to both import screens", async () => {
   const probe = vi.fn(() => HttpResponse.text("sample"));
-  server.use(http.get(url(exportPath), probe));
+  const issue = vi.fn(async ({ request }: { request: Request }) => {
+    expect(await request.json()).toEqual({
+      query: "format=markdown&scope=project",
+    });
+    return HttpResponse.json({ ticket: "sample-ticket" }, { status: 201 });
+  });
+  server.use(
+    http.get(url(exportPath), probe),
+    http.post(url(exportPath + "/ticket"), issue),
+  );
   const user = await renderTransfer();
   expect(screen.getByText(/help runs and their results/)).toBeVisible();
   expect(
@@ -103,15 +119,18 @@ test("downloads Markdown from the GET address and points to both import screens"
   const format = screen.getByRole("combobox", { name: "File format" });
   await user.selectOptions(format, "markdown");
   expect(screen.queryByRole("checkbox", { name: /history/ })).toBeNull();
-  const link = nativeDownload();
-  expect(link).toHaveAttribute(
-    "href",
-    `${exportPath}?format=markdown&scope=project`,
-  );
-  expect(link).toHaveAttribute("download");
+  expect(document.querySelector("a[download]")).toBeNull();
   expect(format).toHaveAccessibleDescription(/includes hidden card text/);
   await user.click(screen.getByRole("button", { name: "Download Markdown" }));
   expect(await screen.findByText("Download requested.")).toBeVisible();
+  const link = nativeDownload();
+  expect(link).toHaveAttribute(
+    "href",
+    `${exportPath}?format=markdown&scope=project&ticket=sample-ticket`,
+  );
+  expect(link).toHaveAttribute("download");
+  expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
+  expect(issue).toHaveBeenCalledOnce();
   expect(probe).toHaveBeenCalledTimes(1);
   await accessible();
 });
@@ -135,14 +154,14 @@ test("checks the headers without reading the export and still offers an oversize
   );
   expect(await screen.findByText(/too large to import/)).toBeVisible();
   expect(screen.getByText("The file is over 20 MiB.")).toBeVisible();
-  expect(nativeDownload()).toHaveAttribute(
-    "href",
-    `${exportPath}?format=bundle&scope=project&history=true`,
-  );
   expect(probe).toHaveBeenCalledTimes(1);
   expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Download anyway" }));
   expect(await screen.findByText("Download requested.")).toBeVisible();
+  expect(nativeDownload()).toHaveAttribute(
+    "href",
+    `${exportPath}?format=bundle&scope=project&history=true&ticket=sample-ticket`,
+  );
   expect(probe).toHaveBeenCalledTimes(2);
   expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1);
   await accessible();
@@ -242,10 +261,6 @@ test("selects an outline node in tree order and exports its subtree", async () =
   await user.selectOptions(
     screen.getByRole("combobox", { name: "File format" }),
     "markdown",
-  );
-  expect(nativeDownload()).toHaveAttribute(
-    "href",
-    `${exportPath}?format=markdown&scope=node&node_id=${childId}`,
   );
   expect(
     screen.getByText("1 selected: Old Station › Find the Lantern"),
@@ -397,6 +412,7 @@ test("keeps chosen cards across searches and repeats each card ID in both export
   const href = nativeDownload()?.getAttribute("href") ?? "";
   const native = new URL(href, window.location.origin).searchParams;
   expect(native.getAll("entity_id")).toEqual([mapId, stationId]);
+  expect(native.get("ticket")).toBe("sample-ticket");
   expect(probe).toHaveBeenCalledTimes(1);
   expect(
     load.mock.calls.some(

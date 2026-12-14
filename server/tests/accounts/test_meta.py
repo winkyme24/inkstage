@@ -36,7 +36,7 @@ async def test_public_metadata(
     settings.default_locale = "zh-CN"
     with (SERVER_DIR / "pyproject.toml").open("rb") as project_file:
         version = tomllib.load(project_file)["project"]["version"]
-    response = await client.get("/api/meta", headers={"Host": "unrelated.example"})
+    response = await client.get("/api/meta")
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     assert response.json() == {
@@ -60,7 +60,11 @@ async def test_forced_password_change_can_load_meta_and_web(
     user = await account_factory(must_change=True)
     async with (
         app.router.lifespan_context(app),
-        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://127.0.0.1:8000",
+            headers={"Origin": "http://127.0.0.1:8000"},
+        ) as client,
     ):
         await login(client, user.email)
         blocked = await client.get("/api/health")

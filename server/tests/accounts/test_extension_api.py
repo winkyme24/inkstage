@@ -52,10 +52,26 @@ async def test_alternate_identity_serves_core_routes(
 
     async with app.router.lifespan_context(app):
         async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
+            transport=ASGITransport(app=app),
+            base_url="http://127.0.0.1:8000",
+            headers={"Origin": "http://127.0.0.1:8000"},
         ) as client:
             assert (await client.get("/api/projects")).status_code == 401
             signed_in = {"x-test-session": "sample", "Accept-Language": "en"}
+            before = identity.lookups
+            cross_site = await client.get(
+                "/api/current-user",
+                headers={**signed_in, "Sec-Fetch-Site": "cross-site"},
+            )
+            assert cross_site.status_code == 403
+            assert identity.lookups == before
+            assert (await client.get("/api/current-user")).status_code == 401
+            profile = await client.get("/api/current-user", headers=signed_in)
+            assert profile.json() == {
+                "id": str(user.id),
+                "display_name": user.display_name,
+                "locale": "zh-CN",
+            }
             before = identity.lookups
             assert (
                 await client.get("/api/projects", headers=signed_in)
@@ -116,7 +132,9 @@ async def test_sample_uses_application_request_checks(
     response = await client.post(SAMPLE_PATH, headers={"Origin": "https://other.test"})
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "auth.origin_not_allowed"
-    response = await client.post(SAMPLE_PATH, headers={"Origin": "http://test"})
+    response = await client.post(
+        SAMPLE_PATH, headers={"Origin": "http://127.0.0.1:8000"}
+    )
     assert response.status_code == 200
     assert response.json() == {"ok": True}
     assert (await client.get("/api/extensions")).json() == [
@@ -212,7 +230,9 @@ async def test_feature_failure_isolated_and_auth_connection_released(
     user = await account_factory()
     async with app.router.lifespan_context(app):
         async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
+            transport=ASGITransport(app=app),
+            base_url="http://127.0.0.1:8000",
+            headers={"Origin": "http://127.0.0.1:8000"},
         ) as client:
             await login(client, user.email)
             response = await client.get("/api/features")

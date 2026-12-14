@@ -157,7 +157,9 @@ def test_real_start_retries_an_interrupted_first_start(
             connection.execute("CREATE TABLE projects (id TEXT)")
 
     with _running(home, public, "--no-browser"):
-        with httpx.Client(base_url=public, trust_env=False) as client:
+        with httpx.Client(
+            base_url=public, headers={"Origin": public}, trust_env=False
+        ) as client:
             assert client.get("/api/meta").json()["setup_required"] is True
         assert not (home / "config" / "setup-completed").exists()
         if interruption == "schema":
@@ -182,7 +184,9 @@ def test_completed_setup_guards_missing_database_even_without_a_copy(
             "display_name": "Sample",
             "locale": "en",
         }
-        with httpx.Client(base_url=public, trust_env=False) as client:
+        with httpx.Client(
+            base_url=public, headers={"Origin": public}, trust_env=False
+        ) as client:
             assert client.post("/api/setup", json=signup).status_code == 403
             assert not marker.exists()
             signup["token"] = instance.setup_token
@@ -211,12 +215,16 @@ def test_completed_setup_guards_missing_database_even_without_a_copy(
     marker.unlink()  # A prior launcher did not write a setup record.
     with _running(home, public, "--no-browser"):
         assert marker.is_file()
-        with httpx.Client(base_url=public, trust_env=False) as client:
+        with httpx.Client(
+            base_url=public, headers={"Origin": public}, trust_env=False
+        ) as client:
             assert client.get("/api/meta").json()["setup_required"] is False
 
     data.rename(tmp_path / "moved again")
     with _running(home, public, "--no-browser", answer="EMPTY\n"):
-        with httpx.Client(base_url=public, trust_env=False) as client:
+        with httpx.Client(
+            base_url=public, headers={"Origin": public}, trust_env=False
+        ) as client:
             assert client.get("/api/meta").json()["setup_required"] is True
         assert marker.is_file()
         assert "The replacement is in place" not in (home / "startup.log").read_text(

@@ -22,6 +22,7 @@ from app.api.assist_adoptions import router as assist_adoptions_router
 from app.api.assist_content import publish_assist_content
 from app.api.bundles import router as bundles_router
 from app.api.credentials import router as credentials_router
+from app.api.current_user import router as current_user_router
 from app.api.entities import router as entities_router
 from app.api.health import router
 from app.api.ideas import router as ideas_router
@@ -39,10 +40,12 @@ from app.api.writing import router as writing_router
 from app.core.auth import enforce_request
 from app.core.config import Settings
 from app.core.crypto import master_keyring
+from app.core.download_tickets import DownloadTickets
 from app.core.errors import install_error_handlers
 from app.core.i18n import load_messages
 from app.core.identity.email import EmailIdentity
 from app.core.permissions import load_policy
+from app.core.request_protections import RequestProtections, protect_access_log
 from app.core.security import LoginThrottle, Passwords
 from app.core.web import ApiNosniff, WebMount, WebStaticFiles
 from app.db.migrations.runner import MigrationError, migration_plan, pending_migrations
@@ -88,6 +91,7 @@ def create_app(
                 "The API will start without the web app."
             )
         application.state.policy = load_policy(configured.policy_file)
+        application.state.download_tickets = DownloadTickets()
         keyring = master_keyring(configured.master_keys)
         application.state.keyring = keyring
         catalogue = load_catalogue(configured.models_file)
@@ -195,9 +199,12 @@ def create_app(
     application.state.manuscript_uploads = Semaphore(4)
     application.state.manuscript_slots = Semaphore(2)
     install_error_handlers(application)
+    protect_access_log()
+    application.add_middleware(RequestProtections, settings=configured)
     application.add_middleware(ApiNosniff)
     application.include_router(router)
     application.include_router(meta_router)
+    application.include_router(current_user_router)
     first_identity_route = len(application.routes)
     for identity_router in identity.routers():
         application.include_router(identity_router)

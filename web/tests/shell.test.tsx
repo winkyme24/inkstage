@@ -157,7 +157,7 @@ describe("shell session and route guards", () => {
           expect(request.credentials).toBe("include");
           return HttpResponse.json(meta);
         }),
-        http.get(url("/api/auth/me"), () => {
+        http.get(url("/api/current-user"), () => {
           requests.push("identity");
           return error(401, "auth.authentication_required");
         }),
@@ -193,7 +193,9 @@ describe("shell session and route guards", () => {
   );
 
   it("clears cached data on a later authentication-required response and returns to the same path", async () => {
-    server.use(http.get(url("/api/auth/me"), () => HttpResponse.json(account)));
+    server.use(
+      http.get(url("/api/current-user"), () => HttpResponse.json(account)),
+    );
     await show("/projects?view=recent");
     await screen.findByRole("heading", { name: "Projects" });
     const { api, cache } = observed;
@@ -201,12 +203,12 @@ describe("shell session and route guards", () => {
     cache?.setQueryData(["private"], { id: 1 });
 
     server.use(
-      http.get(url("/api/auth/me"), () =>
+      http.get(url("/api/current-user"), () =>
         error(401, "auth.authentication_required"),
       ),
       http.post(url("/api/auth/login"), () => HttpResponse.json(account)),
     );
-    await expect(api?.GET("/api/auth/me")).rejects.toMatchObject({
+    await expect(api?.GET("/api/current-user")).rejects.toMatchObject({
       code: "auth.authentication_required",
     });
     expect(cache?.getQueryData(["private"])).toBeUndefined();
@@ -235,11 +237,13 @@ describe("shell session and route guards", () => {
         await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
       } else {
         server.use(
-          http.get(url("/api/auth/me"), () =>
+          http.get(url("/api/current-user"), () =>
             error(401, "auth.authentication_required"),
           ),
         );
-        await expect(observed.api?.GET("/api/auth/me")).rejects.toMatchObject({
+        await expect(
+          observed.api?.GET("/api/current-user"),
+        ).rejects.toMatchObject({
           status: 401,
         });
       }
@@ -258,7 +262,7 @@ describe("shell session and route guards", () => {
 
   it("discards a return address after an explicit sign-out even for the same account", async () => {
     server.use(
-      http.get(url("/api/auth/me"), () => HttpResponse.json(account)),
+      http.get(url("/api/current-user"), () => HttpResponse.json(account)),
       http.post(
         url("/api/auth/logout"),
         () => new HttpResponse(null, { status: 204 }),
@@ -275,7 +279,9 @@ describe("shell session and route guards", () => {
   });
 
   it("runs localhost queries and writes offline and never replays a failed write on reconnect", async () => {
-    server.use(http.get(url("/api/auth/me"), () => HttpResponse.json(account)));
+    server.use(
+      http.get(url("/api/current-user"), () => HttpResponse.json(account)),
+    );
     await show();
     await screen.findByRole("heading", { name: "Projects" });
     const cache = observed.cache!;
@@ -287,7 +293,8 @@ describe("shell session and route guards", () => {
     await expect(
       cache.fetchQuery({
         queryKey: ["local"],
-        queryFn: async () => (await observed.api!.GET("/api/auth/me")).data,
+        queryFn: async () =>
+          (await observed.api!.GET("/api/current-user")).data,
       }),
     ).resolves.toMatchObject({ id: account.id });
     await expect(mutation.mutate(undefined)).rejects.toThrow("write failed");
@@ -302,7 +309,9 @@ describe("shell session and route guards", () => {
       path: "/example-route/:id",
       Component: () => <h1>Registered screen</h1>,
     });
-    server.use(http.get(url("/api/auth/me"), () => HttpResponse.json(account)));
+    server.use(
+      http.get(url("/api/current-user"), () => HttpResponse.json(account)),
+    );
     await show("/example-route/sample/");
     expect(
       await screen.findByRole("heading", { name: "Registered screen" }),
@@ -311,7 +320,7 @@ describe("shell session and route guards", () => {
 
   it("keeps sign-out focused when the request fails", async () => {
     server.use(
-      http.get(url("/api/auth/me"), () => HttpResponse.json(account)),
+      http.get(url("/api/current-user"), () => HttpResponse.json(account)),
       http.post(url("/api/auth/logout"), () =>
         error(503, "unavailable", "Sign-out failed"),
       ),
@@ -327,7 +336,7 @@ describe("shell session and route guards", () => {
 
   it("cancels an old account's outstanding request before a different account signs in", async () => {
     server.use(
-      http.get(url("/api/auth/me"), () => HttpResponse.json(account)),
+      http.get(url("/api/current-user"), () => HttpResponse.json(account)),
       http.post(
         url("/api/auth/logout"),
         () => new HttpResponse(null, { status: 204 }),
@@ -346,14 +355,14 @@ describe("shell session and route guards", () => {
       finish = resolve;
     });
     server.use(
-      http.get(url("/api/auth/me"), async () => {
+      http.get(url("/api/current-user"), async () => {
         began();
         await outstanding;
         return error(401, "auth.authentication_required");
       }),
     );
     const result = observed
-      .api!.GET("/api/auth/me")
+      .api!.GET("/api/current-user")
       .catch((failure: unknown) => failure);
     try {
       await started;
@@ -384,6 +393,9 @@ describe("shell session and route guards", () => {
           metaLoads += 1;
           return HttpResponse.json(meta);
         }),
+        http.get(url("/api/current-user"), () =>
+          error(403, "auth.password_change_required"),
+        ),
         http.get(url("/api/auth/me"), () =>
           HttpResponse.json({ ...account, must_change_password: true }),
         ),
@@ -418,15 +430,17 @@ describe("shell session and route guards", () => {
   );
 
   it("forces password change after a password-change-required response during a session", async () => {
-    server.use(http.get(url("/api/auth/me"), () => HttpResponse.json(account)));
+    server.use(
+      http.get(url("/api/current-user"), () => HttpResponse.json(account)),
+    );
     await show();
     await screen.findByRole("heading", { name: "Projects" });
     server.use(
-      http.get(url("/api/auth/me"), () =>
+      http.get(url("/api/current-user"), () =>
         error(403, "auth.password_change_required"),
       ),
     );
-    await expect(observed.api?.GET("/api/auth/me")).rejects.toMatchObject({
+    await expect(observed.api?.GET("/api/current-user")).rejects.toMatchObject({
       status: 403,
     });
     expect(
@@ -454,7 +468,7 @@ describe("shell session and route guards", () => {
 
   it("uses the account locale and returns to the browser locale after sign-out", async () => {
     server.use(
-      http.get(url("/api/auth/me"), () =>
+      http.get(url("/api/current-user"), () =>
         HttpResponse.json({ ...account, locale: "zh-CN" }),
       ),
       http.post(url("/api/auth/logout"), ({ request }) => {

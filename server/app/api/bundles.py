@@ -2,9 +2,13 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request, Response
+from pydantic import BaseModel, Field
+from starlette._utils import get_route_path
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import QueryParams
 
 from app.core.auth import CurrentUser
+from app.core.download_tickets import DownloadTickets
 from app.core.errors import AppError
 from app.db.session import SessionDependency, begin_read_snapshot, write_session
 from app.services.bundle_data import (
@@ -27,6 +31,41 @@ router = APIRouter(prefix="/api/projects")
 type ExportFormat = Literal["markdown", "bundle"]
 
 
+class DownloadTicketInput(BaseModel):
+    query: str = Field(max_length=64 * 1024)
+
+
+class DownloadTicketOutput(BaseModel):
+    ticket: str
+
+
+@router.post("/{project_id}/export/ticket", status_code=201)
+async def issue_download_ticket(
+    project_id: UUID,
+    data: DownloadTicketInput,
+    request: Request,
+    response: Response,
+    user: CurrentUser,
+    session: SessionDependency,
+) -> DownloadTicketOutput:
+    session_id: UUID | None = getattr(request.state, "login_session_id", None)
+    if session_id is None:
+        raise AppError("auth.authentication_required", 401)
+    await project_repository(session, user.id).get(project_id)
+    query = QueryParams(data.query)
+    if "ticket" in query:
+        raise AppError("auth.download_ticket_invalid", 403)
+    tickets: DownloadTickets = request.app.state.download_tickets
+    response.headers["Cache-Control"] = "no-store"
+    return DownloadTicketOutput(
+        ticket=tickets.issue(
+            session_id,
+            get_route_path(request.scope).removesuffix("/ticket"),
+            query.multi_items(),
+        )
+    )
+
+
 @router.get("/{project_id}/export")
 async def download(
     project_id: UUID,
@@ -43,6 +82,8 @@ async def download(
     history: bool = False,
     omit_unchosen_generated: bool = False,
 ) -> Response:
+    tickets: DownloadTickets = request.app.state.download_tickets
+    tickets.consume(request)
     await begin_read_snapshot(session)
     messages = request.app.state.messages
     export = None

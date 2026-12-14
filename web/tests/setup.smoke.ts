@@ -15,6 +15,7 @@ test("starts in an empty installation and creates the first outline node", async
   const password = process.env.INKSTAGE_SMOKE_PASSWORD;
   if (!origin || !token || !password)
     throw new Error("First-run smoke fixtures are unavailable.");
+  const headers = { Origin: origin };
   const output = process.env.INKSTAGE_SETUP_SCREENSHOTS;
   if (output) await mkdir(output, { recursive: true });
 
@@ -24,6 +25,7 @@ test("starts in an empty installation and creates the first outline node", async
 
   async function chooseInterface(locale: "en" | "zh-CN", heading: string) {
     const response = await page.request.patch(origin + "/api/me", {
+      headers,
       data: { locale },
     });
     expect(response.status()).toBe(200);
@@ -160,7 +162,9 @@ test("starts in an empty installation and creates the first outline node", async
       (await credentials.json()) as components["schemas"]["CredentialOutput"][];
     expect(fixture?.id).toBeTruthy();
     expect(
-      await page.request.delete(origin + "/api/me/credentials/" + fixture!.id),
+      await page.request.delete(origin + "/api/me/credentials/" + fixture!.id, {
+        headers,
+      }),
     ).toBeOK();
     await page.reload();
   }
