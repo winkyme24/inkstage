@@ -133,7 +133,7 @@ class SampleSignInIdentity:
         if (
             user is not None
             and user.id in self.pending
-            and request.url.path not in {self.path, "/api/current-user"}
+            and request.url.path not in {self.path, "/api/meta", "/api/current-user"}
         ):
             raise AppError("auth.password_change_required", 403)
 

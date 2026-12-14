@@ -79,6 +79,7 @@ async def test_sign_in_overlay_accounts(
         first_key = login.json()["session_key"]
         assert (await client.get(profile)).status_code == 401
         client.headers["X-Inkstage-Session-Key"] = first_key
+        assert (await client.get("/api/meta")).status_code == 200
         account = (await client.get(profile)).json()
         assert account["first_run"] and account["password_change_required"]
         assert (await client.post(complete)).status_code == 403
