@@ -78,6 +78,7 @@
 | Extension screens | [Task 093](093-extension-screens.md). |
 | The identity interface | [Task 094](094-identity-interface.md). |
 | Request protections | [Task 095](095-request-protections.md). |
+| Core suite with an installed extension | [Task 096](096-suite-with-extension.md). |
 | Frontend and packaging | See the [frontend build order](../design/frontend.md#13-build-order). |
 | Scene workbench | See the [workbench build order](../design/scene-workbench.md#14-build-order). |
 | Novel text and Markdown, T1 | [PR #115](https://github.com/winkyme24/inkstage/pull/115) is in review. |

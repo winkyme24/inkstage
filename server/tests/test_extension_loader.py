@@ -296,6 +296,7 @@ async def test_registration_is_lifespan_local_and_preserves_web_fallback(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    install(monkeypatch)
     (tmp_path / "index.html").write_text("Sample app", encoding="utf-8")
     app = main.create_app(settings.model_copy(update={"web_dir": tmp_path}))
     original = list(app.routes)

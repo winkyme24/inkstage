@@ -374,12 +374,18 @@ def test_run_formatting_inherited_from_word_paragraph_style_is_accounted_for():
         ("sample.txt", COMPOUND, "import.legacy_word"),
         ("sample.wps", b"\xffWPCsample", "import.legacy_word"),
         ("sample.docx", COMPOUND, "import.protected"),
-        (
+        pytest.param(
             "sample.docx",
             archive({"[Content_Types].xml": "<Types/>"}),
             "import.word_invalid",
+            id="missing-document",
         ),
-        ("sample.docx", archive({"unrelated.txt": "safe"}), "import.word_invalid"),
+        pytest.param(
+            "sample.docx",
+            archive({"unrelated.txt": "safe"}),
+            "import.word_invalid",
+            id="unrelated-file",
+        ),
     ],
 )
 def test_unsupported_or_incomplete_files(filename, data, expected):

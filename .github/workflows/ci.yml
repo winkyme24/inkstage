@@ -63,6 +63,20 @@ jobs:
             -c 'ALTER SYSTEM SET auto_explain.log_timing = on' \
             -c 'ALTER SYSTEM SET auto_explain.log_buffers = on' \
             -c 'SELECT pg_reload_conf()'
+      - name: Check the core suite with an installed extension
+        run: |
+          sample_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$sample_dir"' EXIT
+          cp -r tests/fixtures/installed_extension "$sample_dir/source"
+          uv build --wheel --out-dir "$sample_dir/wheels" "$sample_dir/source"
+          uv pip install --no-deps --target "$sample_dir/site" "$sample_dir"/wheels/*.whl
+          PYTHONPATH="$sample_dir/site${PYTHONPATH:+:$PYTHONPATH}" uv run pytest \
+            tests/accounts/installed_extension_check.py \
+            tests/accounts/test_extension_api.py::test_surface_without_extensions \
+            tests/test_api.py::test_openapi_cli_exports_named_api_types \
+            tests/test_extension_loader.py::test_registration_is_lifespan_local_and_preserves_web_fallback \
+            tests/isolation/test_isolation.py tests/isolation/test_append_only_keys.py \
+            tests/isolation/test_manuscript_reader.py::test_unsupported_or_incomplete_files
       - run: uv run pytest
       - run: uv run alembic upgrade head
       - run: uv run alembic check

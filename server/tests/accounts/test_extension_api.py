@@ -22,6 +22,11 @@ SAMPLE_PATH = "/api/x/sample/api/auth/me"
 
 
 @pytest.fixture
+def no_installed_extensions(monkeypatch: pytest.MonkeyPatch) -> None:
+    install(monkeypatch)
+
+
+@pytest.fixture
 def installed_sample(monkeypatch: pytest.MonkeyPatch) -> None:
     def discover(*, group: str) -> tuple[EntryPoint, ...]:
         assert group == "inkstage.extensions"
@@ -30,6 +35,7 @@ def installed_sample(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(loader, "entry_points", discover)
 
 
+@pytest.mark.usefixtures("no_installed_extensions")
 async def test_surface_without_extensions(
     client: AsyncClient, account_factory: AccountFactory
 ) -> None:
