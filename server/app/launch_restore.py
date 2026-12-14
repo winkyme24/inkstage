@@ -7,16 +7,20 @@ import sqlite3
 import stat
 import sys
 import tempfile
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 from app.launch_backup import (
     VerifiedCopy,
+    _read_database,
     _verify,
     copies,
-    migration_scripts,
+    launcher_migrations,
+    launcher_pending,
     snapshot_database,
+    sqlite_revisions,
 )
 from app.launch_config import LaunchConfig
 from app.launch_files import open_guard, sync_directory, try_lock
@@ -301,14 +305,14 @@ def _stage_restore(config: LaunchConfig, database: Path, source: Path | None) ->
 
 
 def _verify_restore(config: LaunchConfig, incoming: Path, source: Path) -> None:
+    _, plan = launcher_migrations(config.settings)
     try:
-        revisions = _verify(incoming).revisions
+        core = _verify(incoming).revisions
+        if not core:
+            raise LaunchError("restore_invalid")
+        with closing(_read_database(incoming, immutable=True)) as connection:
+            revisions = sqlite_revisions(connection, plan, core)
     except (sqlite3.Error, LaunchError):
         raise LaunchError("restore_invalid", path=source) from None
-    _, scripts = migration_scripts(config.settings)
-    if not revisions:
-        raise LaunchError("restore_invalid", path=source)
-    if not set(revisions) <= {
-        revision.revision for revision in scripts.walk_revisions()
-    }:
-        raise LaunchError("newer", path=source)
+    # Older copies can be restored and upgraded on the next launch.
+    launcher_pending(plan, revisions, source)

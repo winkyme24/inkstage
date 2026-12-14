@@ -11,15 +11,23 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from alembic import command
-from alembic.config import Config
-from alembic.runtime.migration import MigrationContext
-from alembic.script import ScriptDirectory
 from sqlalchemy.engine import make_url
 
 from app.core.config import Settings
 from app.db.base import Base
-from app.db.session import make_engine
+from app.db.migrations.runner import (
+    Migration,
+    MigrationError,
+    UnknownRevision,
+    current_revisions,
+    migration_plan,
+    pending_migrations,
+)
+from app.extensions.loader import (
+    ExtensionLoadError,
+    LoadedExtension,
+    discover_extensions,
+)
 from app.launch_files import private_temp, sync_directory
 from app.launch_messages import LaunchError, say
 
@@ -298,8 +306,8 @@ def _sqlite_problem(exc: sqlite3.Error) -> str:
 
 
 def _inspect_current(
-    database: Path, *, retry_first_start: bool
-) -> tuple[tuple[str, ...], bool]:
+    database: Path, plan: tuple[Migration, ...], *, retry_first_start: bool
+) -> tuple[dict[str, tuple[str, ...]], bool]:
     # A write reservation detects external writers even when WAL permits reads.
     uri = f"{database.as_uri()}?mode=rw"
     with closing(sqlite3.connect(uri, uri=True, timeout=2)) as connection:
@@ -307,7 +315,7 @@ def _inspect_current(
         if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
             raise LaunchError("db_damaged", path=database)
         try:
-            return _revisions(connection), False
+            core = _revisions(connection)
         except LaunchError:
             tables = _tables(connection)
             known = set(Base.metadata.tables) | {"alembic_version"}
@@ -322,31 +330,45 @@ def _inspect_current(
                 quoted = table.replace('"', '""')
                 if connection.execute(f'SELECT 1 FROM "{quoted}" LIMIT 1').fetchone():
                     raise
-            return (), True
+            return {}, True
+        return sqlite_revisions(connection, plan, core), False
 
 
-async def _postgres_heads(settings: Settings) -> tuple[str, ...]:
-    assert settings.database_url is not None
-    engine = make_engine(settings.database_url)
-    try:
-        async with engine.connect() as connection:
-            return await connection.run_sync(
-                lambda connection: MigrationContext.configure(
-                    connection
-                ).get_current_heads()
+def sqlite_revisions(
+    connection: sqlite3.Connection, plan: tuple[Migration, ...], core: tuple[str, ...]
+) -> dict[str, tuple[str, ...]]:
+    revisions = {"alembic_version": core}
+    tables = _tables(connection)
+    for item in plan[1:]:
+        table = item.version_table
+        if table in tables:
+            # Extension names are validated before building the version table name.
+            revisions[table] = tuple(
+                row[0]
+                for row in connection.execute(f'SELECT version_num FROM "{table}"')
             )
-    finally:
-        await engine.dispose()
+    return revisions
 
 
-def migration_scripts(settings: Settings) -> tuple[Config, ScriptDirectory]:
-    config = Config()
-    config.set_main_option(
-        "script_location",
-        str(Path(__file__).parent / "db/migrations").replace("%", "%%"),
-    )
-    config.attributes["settings"] = settings
-    return config, ScriptDirectory.from_config(config)
+def launcher_migrations(
+    settings: Settings,
+) -> tuple[tuple[LoadedExtension, ...], tuple[Migration, ...]]:
+    try:
+        extensions = discover_extensions()
+        return extensions, migration_plan(settings, extensions)
+    except (ExtensionLoadError, MigrationError) as exc:
+        raise LaunchError("migration_configuration", detail=str(exc)) from None
+
+
+def launcher_pending(
+    plan: tuple[Migration, ...], current: dict[str, tuple[str, ...]], path: Path | None
+) -> tuple[Migration, ...]:
+    try:
+        return pending_migrations(plan, current)
+    except UnknownRevision as exc:
+        if exc.name:
+            raise LaunchError("extension_newer", name=exc.name, path=path) from None
+        raise LaunchError("newer", path=path) from None
 
 
 def prepare_database(
@@ -359,10 +381,10 @@ def prepare_database(
     has_safety_copy: Callable[[], bool] | None = None,
     setup_completed: bool = False,
     start_empty: bool = False,
-) -> None:
-    config, scripts = migration_scripts(settings)
+) -> tuple[LoadedExtension, ...]:
+    extensions, plan = launcher_migrations(settings)
     existing = database is not None and database.exists()
-    current: tuple[str, ...] = ()
+    revisions: dict[str, tuple[str, ...]] = {}
     folder = settings.data_dir / "backups"
     earlier_copies = (
         bool(copies(folder)) if database is not None and archive_empty else False
@@ -374,11 +396,15 @@ def prepare_database(
     )
     partial_first_start = False
     if database is None:
-        current = asyncio.run(_postgres_heads(settings))
+        try:
+            revisions = asyncio.run(current_revisions(settings, plan))
+        except MigrationError as exc:
+            raise LaunchError("migration_configuration", detail=str(exc)) from None
     elif existing and (database.stat().st_size or side_files):
         try:
-            current, partial_first_start = _inspect_current(
+            revisions, partial_first_start = _inspect_current(
                 database,
+                plan,
                 retry_first_start=(
                     archive_empty is not None
                     and not (earlier_copies or setup_completed)
@@ -391,9 +417,8 @@ def prepare_database(
                 report_backups(folder)
                 raise LaunchError("recover_damaged") from None
             raise LaunchError(reason, path=database) from None
-    known = {revision.revision for revision in scripts.walk_revisions()}
-    if not set(current) <= known:
-        raise LaunchError("newer", path=database)
+    pending = launcher_pending(plan, revisions, database)
+    current = revisions.get("alembic_version", ())
     if start_empty and (database is None or current):
         raise LaunchError("empty_refused")
     archive = partial_first_start
@@ -430,7 +455,6 @@ def prepare_database(
             say("empty_confirmed")
     if initialize is not None:
         initialize()
-    pending = set(current) != set(scripts.get_heads())
     copy = None
     if existing and current:
         assert database is not None
@@ -452,10 +476,20 @@ def prepare_database(
                 say("daily_failed", path=folder)
     if pending:
         if database is None:
+            if pending[0].name:
+                raise LaunchError("postgres_extension_migration", name=pending[0].name)
             raise LaunchError("postgres_migration")
-        try:
-            command.upgrade(config, "head")
-        except Exception:
-            if copy is not None:
-                raise LaunchError("migration_copy", path=copy) from None
-            raise LaunchError("migration", path=database) from None
+        for item in pending:
+            try:
+                item.upgrade()
+            except MigrationError:
+                if item.name:
+                    raise LaunchError(
+                        "extension_migration_copy" if copy else "extension_migration",
+                        name=item.name,
+                        path=copy or database,
+                    ) from None
+                if copy is not None:
+                    raise LaunchError("migration_copy", path=copy) from None
+                raise LaunchError("migration", path=database) from None
+    return extensions

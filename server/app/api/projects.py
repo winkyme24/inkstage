@@ -11,6 +11,7 @@ from app.core.auth import CurrentUser
 from app.db.base import utc_now
 from app.db.models import Project, ProjectRule
 from app.db.session import SessionDependency, WriteSession
+from app.extensions.loader import LoadedExtension
 from app.services.assist.runs import interrupt_project_runs
 from app.services.project_data import (
     ProjectCreate,
@@ -114,6 +115,11 @@ async def delete_project(
         updated_at=now,
     )
     interrupted = await interrupt_project_runs(session, user.id, identifier)
+    extensions: tuple[LoadedExtension, ...] = request.app.state.extensions
+    for item in extensions:
+        interrupted.extend(
+            await item.extension.interrupt_project(session, user.id, identifier)
+        )
     runner: Runner = request.app.state.runner
 
     def stop_tasks(_: Session) -> None:

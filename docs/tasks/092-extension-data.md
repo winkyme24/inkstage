@@ -29,6 +29,12 @@ Support operator-installed extensions that store project data while preserving a
 - The backend suite passes on SQLite and PostgreSQL.
 - The launcher preserves its existing backup and upgrade behavior without an extension.
 
+## Running it
+
+- Run `uv run python -m app.cli migrate` from `server/` to upgrade the core and installed extensions without starting the server. The SQLite launcher backs up an existing database before any pending upgrade. Back up PostgreSQL with its own tools before running the CLI.
+- An extension's `migrations()` returns the directory containing its `versions/` directory. The core runs those revision scripts through its Alembic environment and records their head in `alembic_version_x_{name}`.
+- An `inkstage.extension_tests` entry point supplies an `IsolationContribution` from `tests.isolation.registry`. Register owned models with their scoped API routes and give a reason for each route exempted from the isolation suite.
+
 ## Out of scope
 
 Services for extensions to write core tables, bundle format changes, frontend integration and production extensions.

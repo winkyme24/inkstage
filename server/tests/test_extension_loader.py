@@ -13,6 +13,7 @@ from starlette.websockets import WebSocket
 
 from app import main
 from app.ai.metering import Metering
+from app.cli import main as cli
 from app.core.config import Settings
 from app.db.base import Base
 from app.extensions import Core, Extension, loader
@@ -24,7 +25,7 @@ from tests.extension_sample import SampleExtension
 class TestEntryPoint:
     __test__ = False
 
-    def __init__(self, load: Callable[[], Extension]) -> None:
+    def __init__(self, load: Callable[[], object]) -> None:
         self.load = load
 
 
@@ -33,13 +34,25 @@ def install(monkeypatch: pytest.MonkeyPatch, *extensions: Extension) -> None:
     monkeypatch.setattr(loader, "entry_points", lambda **_: entries)
 
 
+def test_migration_cli_uses_loader_validation(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delattr(SampleExtension, "interrupt_project")
+    install(monkeypatch, SampleExtension())
+    assert cli(["migrate"]) == 1
+    assert "Extension sample validation failed: interrupt_project must be callable" in (
+        capsys.readouterr().err
+    )
+
+
 @pytest.mark.parametrize(
     ("attribute", "value", "error"),
     [
         ("name", "../sample", "name must match"),
         ("api", 2, "incompatible API version"),
-        ("migrations", lambda: Path("migrations"), "requires extension data support"),
-        ("stores_project_data", True, "requires extension data support"),
+        ("migrations", lambda: Path("migrations"), "Alembic directory"),
+        ("stores_project_data", None, "must be a boolean"),
+        ("interrupt_project", None, "interrupt_project must be callable"),
         (
             "messages",
             lambda: {"en": {"sample": "Sample"}, "zh-CN": {"sample": "示例"}},
@@ -84,12 +97,13 @@ async def test_duplicate_name_restores_routes_and_messages(
 
 
 @pytest.mark.parametrize(
-    "kind", ["traversal", "relative", "parameter", "mount", "socket"]
+    "kind", ["traversal", "relative", "parameter", "mount", "socket", "frontend"]
 )
 async def test_checks_effective_registered_routes(
     app: FastAPI,
     monkeypatch: pytest.MonkeyPatch,
     kind: str,
+    tmp_path: Path,
 ) -> None:
     router = APIRouter()
 
@@ -105,6 +119,8 @@ async def test_checks_effective_registered_routes(
         router.include_router(nested, prefix="/nested")
     elif kind == "socket":
         router.add_api_websocket_route("/{target:path}", socket)
+    elif kind == "frontend":
+        router.frontend("/nested", directory=tmp_path)
     else:
         router.add_api_route("/", endpoint)
         # FastAPI compiles the actual route again with the inclusion prefix.
@@ -125,16 +141,33 @@ async def test_refuses_tables_mapped_during_discovery(
     app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def load() -> Extension:
-        Table("x_sample_record", Base.metadata, Column("id", Integer, primary_key=True))
+        Table("sample_record", Base.metadata, Column("id", Integer, primary_key=True))
         return SampleExtension()
 
     monkeypatch.setattr(loader, "entry_points", lambda **_: (TestEntryPoint(load),))
     try:
-        with pytest.raises(loader.ExtensionLoadError, match="extension tables require"):
+        with pytest.raises(loader.ExtensionLoadError, match="tables must use"):
             async with app.router.lifespan_context(app):
                 pytest.fail("Startup must fail")
     finally:
-        Base.metadata.remove(Base.metadata.tables["x_sample_record"])
+        Base.metadata.remove(Base.metadata.tables["sample_record"])
+
+
+async def test_rechecks_routes_after_startup(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sample = SampleExtension()
+    router = APIRouter()
+
+    async def startup(core: Core) -> None:
+        router.mount("/late", StaticFiles())
+
+    monkeypatch.setattr(sample, "routers", lambda: [router])
+    monkeypatch.setattr(sample, "startup", startup)
+    install(monkeypatch, sample)
+    with pytest.raises(loader.ExtensionLoadError, match="startup failed: only FastAPI"):
+        async with app.router.lifespan_context(app):
+            pytest.fail("Startup must fail")
 
 
 @pytest.mark.parametrize(
@@ -199,8 +232,7 @@ async def test_failure_is_sanitized_and_core_resources_close_in_order(
         async with app.router.lifespan_context(app):
             pytest.fail("Startup must fail")
     assert calls == [
-        "recovery",
-        *(["extension"] if phase == "startup" else []),
+        *(["recovery", "extension"] if phase == "startup" else []),
         "readers",
         "runner",
         "meter",

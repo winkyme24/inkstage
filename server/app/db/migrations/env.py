@@ -11,11 +11,36 @@ from app.db.session import make_engine
 settings: Settings = context.config.attributes.get("settings") or Settings()
 settings.prepare_data_dir()
 assert settings.database_url is not None
+extension_name: str | None = context.config.attributes.get("extension_name")
+version_table = (
+    f"alembic_version_x_{extension_name}" if extension_name else "alembic_version"
+)
+
+
+def include_table(name: str) -> bool:
+    if extension_name:
+        return name.startswith(f"x_{extension_name}_")
+    return not name.startswith(("x_", "alembic_version_x_"))
+
+
+def include_name(name: str | None, type_: str, parents: object) -> bool:
+    return type_ != "table" or (name is not None and include_table(name))
+
+
+def include_object(
+    obj: object, name: str | None, type_: str, reflected: bool, compare_to: object
+) -> bool:
+    return type_ != "table" or (name is not None and include_table(name))
 
 
 def run_migrations(connection: Connection) -> None:
     context.configure(
-        connection=connection, target_metadata=Base.metadata, render_as_batch=True
+        connection=connection,
+        target_metadata=Base.metadata,
+        render_as_batch=True,
+        version_table=version_table,
+        include_name=include_name,
+        include_object=include_object,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -36,6 +61,7 @@ if context.is_offline_mode():
         url=settings.database_url,
         target_metadata=Base.metadata,
         render_as_batch=True,
+        version_table=version_table,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )

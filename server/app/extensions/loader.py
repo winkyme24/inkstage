@@ -4,10 +4,11 @@ from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from importlib.metadata import entry_points
+from pathlib import Path
 from uuid import UUID
 
-from fastapi import Depends, FastAPI
-from fastapi.routing import APIRoute, iter_route_contexts
+from fastapi import APIRouter, Depends, FastAPI
+from fastapi.routing import APIRoute, _IncludedRouter, iter_route_contexts
 from pydantic import TypeAdapter
 from sqlalchemy import Table
 from starlette.convertors import (
@@ -19,6 +20,8 @@ from starlette.convertors import (
 )
 
 from app.core.auth import get_current_user
+from app.core.i18n import load_messages
+from app.db import models  # noqa: F401 -- capture core metadata before discovery
 from app.db.base import Base
 from app.extensions.contract import EXTENSION_API, Core, Extension
 from app.extensions.features import FeatureState, Locked
@@ -37,6 +40,16 @@ _BUILTIN_CONVERTORS = {
     )
 }
 _STATES = TypeAdapter(dict[str, FeatureState])
+_CORE_TABLES = frozenset(Base.metadata.tables.values())
+_METHODS = (
+    "routers",
+    "features",
+    "feature_states",
+    "messages",
+    "migrations",
+    "startup",
+    "interrupt_project",
+)
 
 
 @dataclass(frozen=True)
@@ -45,6 +58,10 @@ class LoadedExtension:
     name: str
     version: str
     feature_names: frozenset[str]
+    stores_project_data: bool
+    migrations: Path | None
+    routers: tuple[APIRouter, ...]
+    messages: Mapping[str, Mapping[str, str]]
 
     async def states(self, user: UUID) -> dict[str, FeatureState]:
         try:
@@ -88,9 +105,30 @@ def _checking(stage: str, name: str | None = None) -> Iterator[None]:
         raise ExtensionLoadError(message) from None
 
 
-def _check_tables(core_tables: frozenset[Table]) -> None:
-    if frozenset(Base.metadata.tables.values()) != core_tables:
-        raise _InvalidExtension("extension tables require extension data support")
+def _check_tables(tables: set[Table], prefixes: tuple[str, ...]) -> None:
+    for table in tables:
+        if table.schema is not None or not any(
+            table.name.startswith(prefix) and len(table.name) > len(prefix)
+            for prefix in prefixes
+        ):
+            raise _InvalidExtension(
+                "tables must use their extension's x_{name}_ prefix"
+            )
+        for key in table.foreign_key_constraints:
+            if key.referred_table in _CORE_TABLES and (
+                key.ondelete is not None or key.onupdate is not None
+            ):
+                raise _InvalidExtension(
+                    "foreign keys to core tables must omit ON DELETE and ON UPDATE"
+                )
+
+
+def _tables() -> set[Table]:
+    return set(Base.metadata.tables.values()) - _CORE_TABLES
+
+
+def _prefix(name: str) -> str:
+    return f"x_{name}_"
 
 
 def _extend_messages(
@@ -117,9 +155,10 @@ def _extend_messages(
             messages[locale][code] = template
 
 
-def _register_routes(app: FastAPI, item: LoadedExtension) -> None:
+def _register_routes(app: FastAPI, item: LoadedExtension) -> list[_IncludedRouter]:
     prefix = f"/api/x/{item.name}"
-    for router in item.extension.routers():
+    registered = []
+    for router in item.routers:
         # Extension initialization belongs to startup(core). Including a router
         # during lifespan must not change the lifespan of a later server start.
         lifespan = app.router.lifespan_context
@@ -134,19 +173,32 @@ def _register_routes(app: FastAPI, item: LoadedExtension) -> None:
             app.router.lifespan_context = lifespan
             del app.router.on_startup[startup_count:]
             del app.router.on_shutdown[shutdown_count:]
-        registered = app.routes[start:]
-        # FastAPI serves frontend groups separately from ordinary route contexts.
-        for branch in registered:
-            frontend_routes = getattr(branch, "effective_low_priority_routes", None)
-            if frontend_routes is not None and frontend_routes():
+        for branch in app.routes[start:]:
+            if not isinstance(branch, _IncludedRouter):
                 raise _InvalidExtension("only FastAPI HTTP routes are supported")
-        for route in iter_route_contexts(registered):
+            registered.append(branch)
+    _check_routes(registered, item.name)
+    return registered
+
+
+def _check_routes(registered: list[_IncludedRouter], name: str) -> None:
+    prefix = f"/api/x/{name}/"
+    # FastAPI serves frontend groups separately from ordinary route contexts.
+    for registered_branch in registered:
+        # A direct change to a router's routes can leave FastAPI's cached
+        # contexts stale. Inspect the router as it would be mounted afresh.
+        branch = _IncludedRouter(
+            registered_branch.original_router, registered_branch.include_context
+        )
+        if branch.effective_low_priority_routes():
+            raise _InvalidExtension("only FastAPI HTTP routes are supported")
+        for route in iter_route_contexts([branch]):
             if type(route.original_route) is not APIRoute:
                 raise _InvalidExtension("only FastAPI HTTP routes are supported")
             path = route.path
             if (
                 path is None
-                or not path.startswith(prefix + "/")
+                or not path.startswith(prefix)
                 or any(segment in {".", ".."} for segment in path.split("/"))
                 or re.search(r"[\\%?#\x00-\x20\x7f]", path)
                 or any(
@@ -159,63 +211,110 @@ def _register_routes(app: FastAPI, item: LoadedExtension) -> None:
                 )
 
 
+def discover_extensions() -> tuple[LoadedExtension, ...]:
+    loaded: dict[str, LoadedExtension] = {}
+    with _checking("discovery"):
+        entries = entry_points(group="inkstage.extensions")
+    if not entries:
+        with _checking("validation"):
+            _check_tables(_tables(), ())
+        return ()
+    app = FastAPI()
+    messages = load_messages()
+    for entry in entries:
+        existing = _tables()
+        with _checking("entry-point loading"):
+            exported = entry.load()
+            extension: Extension = exported() if callable(exported) else exported
+            name = getattr(extension, "name", None)
+            if not isinstance(name, str) or not _NAME.fullmatch(name):
+                raise _InvalidExtension("name must match [a-z][a-z0-9_]*")
+        with _checking("validation", name):
+            if name in loaded:
+                raise _InvalidExtension("duplicate extension name")
+            api = getattr(extension, "api", None)
+            if type(api) is not int or api != EXTENSION_API:
+                raise _InvalidExtension(
+                    f"incompatible API version (expected {EXTENSION_API})"
+                )
+            version = getattr(extension, "version", None)
+            if not isinstance(version, str) or not _VERSION.fullmatch(version):
+                raise _InvalidExtension("version must be a version identifier")
+            stores = getattr(extension, "stores_project_data", None)
+            if type(stores) is not bool:
+                raise _InvalidExtension("stores_project_data must be a boolean")
+            for method in _METHODS:
+                if not callable(getattr(extension, method, None)):
+                    raise _InvalidExtension(f"{method} must be callable")
+            migrations = extension.migrations()
+            if migrations is not None:
+                if (
+                    not isinstance(migrations, Path)
+                    or not (migrations / "versions").is_dir()
+                ):
+                    raise _InvalidExtension(
+                        "migrations must point to an Alembic directory with versions"
+                    )
+                if len(f"alembic_version_x_{name}") > 63:
+                    raise _InvalidExtension(
+                        "name is too long for the migration version table"
+                    )
+                migrations = migrations.resolve()
+            features = extension.features()
+            if not isinstance(features, frozenset) or any(
+                not isinstance(feature, str) or not _NAME.fullmatch(feature)
+                for feature in features
+            ):
+                raise _InvalidExtension("feature names must match [a-z][a-z0-9_]*")
+            item = LoadedExtension(
+                extension,
+                name,
+                version,
+                features,
+                stores,
+                migrations,
+                tuple(extension.routers()),
+                extension.messages(),
+            )
+            _extend_messages(name, messages, item.messages)
+            _register_routes(app, item)
+            _check_tables(_tables() - existing, (_prefix(name),))
+            loaded[name] = item
+    with _checking("validation"):
+        _check_tables(_tables(), tuple(_prefix(name) for name in loaded))
+    return tuple(loaded.values())
+
+
 @asynccontextmanager
 async def load_extensions(
-    app: FastAPI, core: Core, core_tables: frozenset[Table]
+    app: FastAPI, core: Core, loaded: tuple[LoadedExtension, ...]
 ) -> AsyncIterator[None]:
-    loaded: dict[str, LoadedExtension] = {}
     base_messages: dict[str, dict[str, str]] = app.state.messages
-    messages = {locale: entries.copy() for locale, entries in base_messages.items()}
     original_route_count = len(app.routes)
     try:
-        with _checking("discovery"):
-            entries = entry_points(group="inkstage.extensions")
-        for entry in entries:
-            with _checking("entry-point loading"):
-                exported = entry.load()
-                extension: Extension = exported() if callable(exported) else exported
-                name = extension.name
-                if not isinstance(name, str) or not _NAME.fullmatch(name):
-                    raise _InvalidExtension("name must match [a-z][a-z0-9_]*")
-            with _checking("validation", name):
-                if name in loaded:
-                    raise _InvalidExtension("duplicate extension name")
-                if type(extension.api) is not int or extension.api != EXTENSION_API:
-                    raise _InvalidExtension(
-                        f"incompatible API version (expected {EXTENSION_API})"
-                    )
-                version = extension.version
-                if not isinstance(version, str) or not _VERSION.fullmatch(version):
-                    raise _InvalidExtension("version must be a version identifier")
-                _check_tables(core_tables)
-                if (
-                    extension.migrations() is not None
-                    or extension.stores_project_data is not False
-                ):
-                    raise _InvalidExtension(
-                        "extension data requires extension data support"
-                    )
-                features = extension.features()
-                if not isinstance(features, frozenset) or any(
-                    not isinstance(feature, str) or not _NAME.fullmatch(feature)
-                    for feature in features
-                ):
-                    raise _InvalidExtension("feature names must match [a-z][a-z0-9_]*")
-                item = LoadedExtension(extension, name, version, features)
-                _extend_messages(name, messages, extension.messages())
-                _register_routes(app, item)
-                _check_tables(core_tables)
-                loaded[name] = item
         if loaded:
+            messages = {
+                locale: entries.copy() for locale, entries in base_messages.items()
+            }
+            registered = {}
+            for item in loaded:
+                with _checking("validation", item.name):
+                    _extend_messages(item.name, messages, item.messages)
+                    registered[item.name] = _register_routes(app, item)
             app.state.messages = messages
-        for item in loaded.values():
-            with _checking("startup", item.name):
-                await item.extension.startup(core)
-                _check_tables(core_tables)
-        for item in loaded.values():
-            logger.info("Loaded extension %s version %s", item.name, item.version)
-        app.state.extensions = tuple(loaded.values())
-        if loaded:
+            for item in loaded:
+                with _checking("startup", item.name):
+                    existing = _tables()
+                    await item.extension.startup(core)
+                    _check_tables(_tables() - existing, (_prefix(item.name),))
+                    _check_tables(
+                        _tables(), tuple(_prefix(other.name) for other in loaded)
+                    )
+                    for name, branches in registered.items():
+                        _check_routes(branches, name)
+            for item in loaded:
+                logger.info("Loaded extension %s version %s", item.name, item.version)
+            app.state.extensions = loaded
             app.openapi_schema = None
         yield
     finally:
