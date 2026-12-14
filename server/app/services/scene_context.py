@@ -1008,9 +1008,12 @@ def _pack_context(
         cut_details=cuts,
         pov_shortened=cast_cards.pov_shortened if cast_cards else False,
     )
-    for result in packed.values():
-        refs.update(result.references)
-    return _PackedContext(all_blocks, preview, trace, refs)
+    packed_refs = {
+        label: ref
+        for result in packed.values()
+        for label, ref in result.references.items()
+    }
+    return _PackedContext(all_blocks, preview, trace, refs | packed_refs)
 
 
 def build_context(
