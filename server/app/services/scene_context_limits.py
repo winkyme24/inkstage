@@ -1,11 +1,13 @@
 import json
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from uuid import UUID
 
 from app.db.models import OutlineNode
+from app.services.scene_context_data import ContextReference
 from app.services.scene_data import (
     ContextCut,
     EarlierText,
@@ -61,19 +63,39 @@ class Packed:
     fits: bool = True
     outline_map: SceneOutlineMap | None = None
     pov_shortened: bool = False
+    references: dict[str, ContextReference] = field(default_factory=dict)
 
 
-def map_block(tree: list[tuple[OutlineNode, int]], limit: int) -> Packed:
+def map_block(
+    tree: list[tuple[OutlineNode, int]], limit: int, *, label_offset: int | None = None
+) -> Packed:
+    labels = (
+        {node.id: f"N{index}" for index, (node, _) in enumerate(tree, label_offset + 1)}
+        if label_offset is not None
+        else {}
+    )
     entries = [
         (
             node,
             depth,
-            wire([depth, node.title, node.state, node.pinned, node.position is None]),
+            wire(
+                [
+                    depth,
+                    node.title,
+                    node.state,
+                    node.pinned,
+                    node.position is None,
+                    *([labels[node.id]] if labels else []),
+                ]
+            ),
         )
         for node, depth in tree
     ]
 
-    head = 'OUTLINE\n{"fields":["depth","title","state","pinned","unplaced"],"nodes":['
+    fields = ["depth", "title", "state", "pinned", "unplaced"]
+    if label_offset is not None:
+        fields.append("label")
+    head = f'OUTLINE\n{{"fields":{wire(fields)},"nodes":['
 
     def tail(count: int, states: Counter[str] | None = None) -> str:
         omitted = len(entries) - count
@@ -81,12 +103,18 @@ def map_block(tree: list[tuple[OutlineNode, int]], limit: int) -> Packed:
         return f'],"omitted":{omitted}{by_state}}}'
 
     depth = max((depth for _, depth, _ in entries), default=-1)
-    retained = [text for _, _, text in entries]
-    rendered = head + ",".join(retained) + tail(len(retained))
+    retained = list(range(len(entries)))
+
+    def render(indices: list[int], states: Counter[str] | None = None) -> str:
+        return (
+            head + ",".join(entries[i][2] for i in indices) + tail(len(indices), states)
+        )
+
+    rendered = render(retained)
     while depth > 0 and len(rendered) > limit:
         depth -= 1
-        retained = [text for _, level, text in entries if level <= depth]
-        rendered = head + ",".join(retained) + tail(len(retained))
+        retained = [i for i, (_, level, _) in enumerate(entries) if level <= depth]
+        rendered = render(retained)
     if retained and len(rendered) > limit:
         # Select by priority, then emit the survivors in original outline order.
         states = Counter(node.state for node, _, _ in entries)
@@ -108,8 +136,8 @@ def map_block(tree: list[tuple[OutlineNode, int]], limit: int) -> Packed:
                 break
             used += extra
             chosen.add(index)
-        retained = [text for i, (_, _, text) in enumerate(entries) if i in chosen]
-        rendered = head + ",".join(retained) + tail(len(retained), states)
+        retained = sorted(chosen)
+        rendered = render(retained, states)
     omitted = len(entries) - len(retained)
     cuts = (ContextCut(kind="outline", omitted=omitted),) if omitted else ()
     return Packed(
@@ -121,6 +149,14 @@ def map_block(tree: list[tuple[OutlineNode, int]], limit: int) -> Packed:
             depth=depth if retained else None,
             count=len(retained),
         ),
+        references={
+            labels[node.id]: ContextReference(
+                kind="node", id=node.id, revision=node.effective_revision
+            )
+            for node in (entries[index][0] for index in retained)
+        }
+        if labels
+        else {},
     )
 
 
@@ -133,7 +169,11 @@ class RenderedCard:
 
 
 def shorten_pov(data: dict[str, object], limit: int) -> str:
-    identity = {key: data[key] for key in ("name", "kind", "secret") if key in data}
+    identity = {
+        key: data[key]
+        for key in ("name", "kind", "secret", "label", "shortened")
+        if key in data
+    }
 
     def trim(value: object, length: int) -> object:
         if isinstance(value, str):
@@ -169,16 +209,27 @@ def shorten_pov(data: dict[str, object], limit: int) -> str:
     return render(low)
 
 
-def cast_block(cards: list[RenderedCard], limit: int) -> Packed:
+def cast_block(
+    cards: list[RenderedCard],
+    limit: int,
+    *,
+    labels: bool = False,
+    mark_cuts: bool = False,
+) -> Packed:
     entries: list[str] = []
     kept: list[tuple[UUID, int]] = []
     omitted: list[UUID] = []
     shortened: list[UUID] = []
+    references: dict[str, ContextReference] = {}
     used = len("CAST\n[]")
-    for card in cards:
-        line = wire(card.data)
+    for index, card in enumerate(cards, 1):
+        label = f"C{index}"
+        data = {**card.data, "label": label} if labels else card.data
+        line = wire(data)
         if card.pov and len(line) > limit // 2:
-            line = shorten_pov(card.data, limit // 2)
+            line = shorten_pov(
+                {**data, "shortened": True} if mark_cuts else data, limit // 2
+            )
             shortened.append(card.identifier)
         size = len(line) + bool(entries)
         if not card.pov and (len(entries) >= 20 or used + size > limit):
@@ -186,6 +237,10 @@ def cast_block(cards: list[RenderedCard], limit: int) -> Packed:
             continue
         entries.append(line)
         kept.append((card.identifier, card.revision))
+        if labels:
+            references[label] = ContextReference(
+                kind="card", id=card.identifier, revision=card.revision
+            )
         used += size
     cuts = (
         (
@@ -205,6 +260,7 @@ def cast_block(cards: list[RenderedCard], limit: int) -> Packed:
         entity_revisions=tuple(kept),
         fits=used <= limit,
         pov_shortened=bool(shortened),
+        references=references,
     )
 
 
@@ -214,28 +270,40 @@ class Excerpt:
     version_id: UUID
     title: str
     text: str = field(repr=False)
+    version_number: int | None = None
+    position: int = 0
 
-    def entry(self, text: str, *, picked: bool) -> str:
-        return wire({"title": self.title, "text": text, "picked": picked})
+    def entry(
+        self, text: str, *, picked: bool, label: str | None, mark_cuts: bool
+    ) -> str:
+        data: dict[str, object] = {"title": self.title, "text": text, "picked": picked}
+        if label is not None:
+            data["label"] = label
+        if mark_cuts and text != self.text:
+            data["shortened"] = True
+        return wire(data)
+
+    def reference(self) -> ContextReference:
+        return ContextReference(
+            kind="version", id=self.version_id, revision=self.version_number
+        )
 
 
-def paragraph_tail(entry: Excerpt, cap: int, *, picked: bool) -> str | None:
-    if len(entry.entry(entry.text, picked=picked)) <= cap:
-        return entry.text
+def paragraph_tail(text: str, cap: int, render: Callable[[str], str]) -> str | None:
+    if len(render(text)) <= cap:
+        return text
     # Keep a complete suffix or omit the excerpt when no paragraph fits.
     offsets = [
-        part.end()
-        for part in PARAGRAPH.finditer(entry.text)
-        if part.end() < len(entry.text)
+        part.end() for part in PARAGRAPH.finditer(text) if part.end() < len(text)
     ]
     low, high = 0, len(offsets)
     while low < high:
         middle = (low + high) // 2
-        if len(entry.entry(entry.text[offsets[middle] :], picked=picked)) <= cap:
+        if len(render(text[offsets[middle] :])) <= cap:
             high = middle
         else:
             low = middle + 1
-    return entry.text[offsets[low] :] if low < len(offsets) else None
+    return text[offsets[low] :] if low < len(offsets) else None
 
 
 def earlier_block(
@@ -244,10 +312,24 @@ def earlier_block(
     near_limit: int,
     total_limit: int,
     older_omitted: list[UUID],
+    *,
+    labels: bool = False,
+    mark_cuts: bool = False,
 ) -> Packed:
     entries: list[str] = []
     lengths: list[EarlierText] = []
     cuts: list[ContextCut] = []
+    references: dict[str, ContextReference] = {}
+    ranks = (
+        {
+            entry.version_id: f"E{index}"
+            for index, entry in enumerate(
+                sorted([*earlier, *picks], key=lambda item: -item.position), 1
+            )
+        }
+        if labels
+        else {}
+    )
     used = len("EARLIER TEXT\n[]")
     for picked, group in ((False, earlier), (True, picks)):
         omitted: list[UUID] = []
@@ -259,14 +341,21 @@ def earlier_block(
                 continue
             available = total_limit - used - bool(entries)
             cap = min(available, 4000 if picked else near_limit - used - bool(entries))
-            tail = paragraph_tail(entry, cap, picked=picked)
+            label = ranks.get(entry.version_id)
+
+            render = partial(
+                entry.entry, picked=picked, label=label, mark_cuts=mark_cuts
+            )
+            tail = paragraph_tail(entry.text, cap, render)
             if tail is None:
                 omitted.append(entry.scene_id)
                 boundary = not picked
                 continue
-            line = entry.entry(tail, picked=picked)
+            line = render(tail)
             used += len(line) + bool(entries)
             entries.append(line)
+            if label is not None:
+                references[label] = entry.reference()
             lengths.append(
                 EarlierText(version_id=entry.version_id, characters=len(tail))
             )
@@ -289,6 +378,7 @@ def earlier_block(
         tuple(cuts),
         earlier=tuple(lengths),
         fits=used <= total_limit,
+        references=references,
     )
 
 
@@ -315,7 +405,12 @@ GROUP_LABELS = {
 
 
 def node_entry(
-    node: OutlineNode, group: str, *, body: bool = True, short: bool = False
+    node: OutlineNode,
+    group: str,
+    *,
+    body: bool = True,
+    short: bool = False,
+    label: str | None = None,
 ) -> str:
     data: dict[str, object] = {
         "group": GROUP_LABELS[group],
@@ -328,12 +423,20 @@ def node_entry(
             data["body"] = node.body
     elif group == "between":
         data = {**data, "pinned": True}
+    if label is not None:
+        data["label"] = label
     return wire(data)
 
 
-def surroundings_block(nearby: Neighbours, limit: int) -> Packed:
+def surroundings_block(
+    nearby: Neighbours, limit: int, *, labels: Mapping[UUID, str] | None = None
+) -> Packed:
+    labels = labels or {}
     entries = {
-        group: [node_entry(node, group) for node in getattr(nearby, group)]
+        group: [
+            node_entry(node, group, label=labels.get(node.id))
+            for node in getattr(nearby, group)
+        ]
         for group in GROUP_LABELS
     }
     omitted: list[UUID] = []
@@ -366,11 +469,15 @@ def surroundings_block(nearby: Neighbours, limit: int) -> Packed:
             if group == "ancestors":
                 if node.body is None:
                     continue
-                items[index] = node_entry(node, group, body=False)
+                items[index] = node_entry(
+                    node, group, body=False, label=labels.get(node.id)
+                )
                 shortened.append(node.id)
                 used += len(items[index]) - len(old)
             elif stage in ("pinned", "pinned_between"):
-                items[index] = node_entry(node, group, short=True)
+                items[index] = node_entry(
+                    node, group, short=True, label=labels.get(node.id)
+                )
                 shortened.append(node.id)
                 used += len(items[index]) - len(old)
             else:
@@ -397,4 +504,16 @@ def surroundings_block(nearby: Neighbours, limit: int) -> Packed:
         if shortened or omitted
         else ()
     )
-    return Packed(f"SURROUNDINGS\n[{body}]", cuts, nodes, fits=used <= limit)
+    return Packed(
+        f"SURROUNDINGS\n[{body}]",
+        cuts,
+        nodes,
+        fits=used <= limit,
+        references={
+            labels[node.id]: ContextReference(
+                kind="node", id=node.id, revision=node.effective_revision
+            )
+            for node in nodes
+            if node.id in labels
+        },
+    )

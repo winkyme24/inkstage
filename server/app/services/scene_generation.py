@@ -60,7 +60,7 @@ from app.services.scene_data import (
     VersionText,
 )
 from app.services.scene_estimate import revise_quote, scene_pricing
-from app.services.scene_versions import SceneVersions
+from app.services.scene_versions import SceneVersions, save_scene_draft_version
 from app.services.scenes import SceneStore
 from app.services.screenplay_outcomes import ScreenplayOutcome
 
@@ -721,8 +721,8 @@ async def prepare_scene_generation(
             assist.ai, store, call.output_characters, format=request.format
         )
         if request.draft_revision is not None:
-            base = await SceneVersions(store, request.format).snapshot_draft(
-                scene_id, request.draft_revision, "base"
+            base = await save_scene_draft_version(
+                store, scene_id, request.draft_revision, format=request.format
             )
             context = replace(context, calls=(replace(call, base_version_id=base.id),))
     else:
