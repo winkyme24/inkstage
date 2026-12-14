@@ -363,8 +363,10 @@ function Shell({
   }, [api, attempt, language, setupToken]);
 
   useEffect(() => {
+    // A 401 can save a new return address before this render's effect runs.
     if (
       user &&
+      identity.current === user &&
       !user.must_change_password &&
       !publicPaths.has(routePath(location.pathname))
     ) {

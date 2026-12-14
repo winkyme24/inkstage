@@ -16,9 +16,12 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { useLayoutEffect } from "react";
 import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as apiClient from "../src/api/client";
 import type { Api } from "../src/api/client";
+import { ApiError } from "../src/api/errors";
 import type { components } from "../src/api/schema";
 import { EmptyState } from "../src/shared/RegionStates";
 import { useApi } from "../src/shell/api-context";
@@ -216,6 +219,44 @@ describe("shell session and route guards", () => {
     await login();
     await screen.findByRole("heading", { name: "Projects" });
     expect(observed.path).toBe("/projects?view=recent");
+  });
+
+  it("keeps the full return address when expiry beats the signed-in effect", async () => {
+    mockSignedIn();
+    server.use(
+      http.post(url("/api/auth/login"), () => HttpResponse.json(account)),
+    );
+    let expire: (() => void) | undefined;
+    const { createApi } = apiClient;
+    const factory = vi
+      .spyOn(apiClient, "createApi")
+      .mockImplementationOnce((language, onError, ...options) => {
+        expire = () =>
+          onError(new ApiError(401, "auth.authentication_required", "Sign in"));
+        return createApi(language, onError, ...options);
+      });
+    registerShellRoute({
+      path: "/projects",
+      Component: function Projects() {
+        useLayoutEffect(() => {
+          // Deliver the API error before the shell's passive effect from the
+          // same signed-in render.
+          expire?.();
+          expire = undefined;
+        }, []);
+        return <EmptyState title="Projects" description="Test project list" />;
+      },
+    });
+
+    try {
+      await show("/projects?view=recent#list");
+    } finally {
+      factory.mockRestore();
+    }
+    await screen.findByRole("heading", { name: "Sign in" });
+    await login();
+    await screen.findByRole("heading", { name: "Projects" });
+    expect(observed.path).toBe("/projects?view=recent#list");
   });
 
   it.each(["sign-out", "session expiry"])(
