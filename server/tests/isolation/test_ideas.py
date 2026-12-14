@@ -13,7 +13,7 @@ from app.db.models import Idea
 from app.db.session import make_session_factory
 from app.services.entities import EntityStore, stored_content
 from app.services.ideas import IdeaCreate, IdeaPatch, IdeaStore
-from tests.accounts.conftest import AccountFactory
+from tests.isolation.registry import AccountFactory
 from tests.test_identities import login
 
 from .test_isolation import create_project
@@ -34,7 +34,7 @@ async def test_idea_pool_lifecycle_filters_and_tags(
     caplog.set_level("DEBUG")
     increasing_created_at(Idea.__table__.c.created_at)
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     project = f"/api/projects/{await create_project(client)}"
     path = f"{project}/ideas"
 
@@ -133,7 +133,7 @@ async def test_idea_validation_fields(
     client: AsyncClient, account_factory: AccountFactory
 ) -> None:
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     path = f"/api/projects/{await create_project(client)}/ideas"
     idea = await add_idea(client, path, text="x" * 4000, tags=["  " + "t" * 50 + "  "])
     assert idea["tags"] == ["t" * 50]
@@ -190,7 +190,7 @@ async def test_entity_and_idea_stores_refuse_unlocked_writes(
     client: AsyncClient, engine: AsyncEngine, account_factory: AccountFactory
 ) -> None:
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     project_id = await create_project(client)
     base = f"/api/projects/{project_id}"
     new_entity = await client.post(
@@ -223,7 +223,7 @@ async def test_database_refuses_wrong_project_owner_for_idea(
 ) -> None:
     owner = await account_factory()
     other = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     project_id = await create_project(client)
     now = utc_now()
     with pytest.raises(IntegrityError):

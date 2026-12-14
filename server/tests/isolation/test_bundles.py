@@ -6,13 +6,12 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 
-from app.core.permissions import Role
 from app.db.models import Entity, EntityRevision, Idea, OutlineNode, ProjectRule
 from app.services.bundle_data import MAX_BUNDLE_BYTES
 from app.services.bundle_import import parse_bundle
 from app.services.projects import ProjectChildRepository, project_writer
 from tests.test_identities import download as ticketed_download
-from tests.test_identities import login
+from tests.test_identities import login, set_test_locale
 
 from .test_assist import ANSWER, PREFIX, enqueue, option, terminal
 from .test_assist import configured as configured
@@ -82,7 +81,7 @@ async def test_bundle_export_reports_import_limits(
     client, account_factory, monkeypatch
 ):
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     project = await create_project(client)
     path = project_path(project)
     await add(client, f"{path}/rules", text="Sample rule", applies_to="logic")
@@ -125,7 +124,7 @@ async def test_round_trip_with_history_across_owners(
 ):
     caplog.set_level("DEBUG")
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     project = await create_project(client)
     path = project_path(project)
     settings = {
@@ -225,7 +224,7 @@ async def test_round_trip_with_history_across_owners(
     assert "verification" not in source["ideas"][0]
     importer = await account_factory()
     client.cookies.clear()
-    await login(client, importer.email)
+    await login(client, importer.id)
     result = await add(client, IMPORT, **source)
     assert result["project_id"] != str(project) and result["dropped_references"] == []
     assert result["counts"] == {
@@ -293,8 +292,7 @@ async def test_round_trip_with_history_across_owners(
 
 
 async def test_subset_scopes_drop_external_references_and_localize_markdown(
-    configured,
-    client,
+    configured, client, engine
 ):
     _, project, _, _ = configured
     path = project_path(project)
@@ -342,9 +340,7 @@ async def test_subset_scopes_drop_external_references_and_localize_markdown(
     assert "Fixed · Pinned" in md and "## Unplaced" in md
     assert "Sample outside faction" in md and "[Missing]" in md
     assert "DELETED PLACE MARKER" not in md
-    assert (
-        await client.put("/api/local/settings/locale", json={"locale": "zh-CN"})
-    ).status_code == 204
+    await set_test_locale(engine, configured[0], "zh-CN")
     localized = (
         await download(client, project, "markdown", scope="node", node_id=root["id"])
     ).text
@@ -489,9 +485,9 @@ async def test_exports_omit_operational_data_and_enforce_scope_ownership(
     )
     assert adopted["nodes"][0]["origin_item_id"] == item["id"]
     owner_cookies = dict(client.cookies)
-    other = await account_factory(Role.ADMIN)
+    other = await account_factory(management=True)
     client.cookies.clear()
-    await login(client, other.email)
+    await login(client, other.id)
     other_project = await create_project(client)
     other_path = project_path(other_project)
     foreign_node = await add(

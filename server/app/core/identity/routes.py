@@ -17,7 +17,8 @@ from app.core.user_text import UserText, reject_controls
 from app.db.base import utc_now
 from app.db.models.accounts import LoginSession, Status, User
 from app.db.session import SessionDependency, WriteSession, write_session
-from app.services.accounts import normalize_email, revoke_sessions
+from app.services.accounts import normalize_email
+from app.services.identity import revoke_sessions
 
 router = APIRouter()
 COOKIE_NAME = "inkstage_session"

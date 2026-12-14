@@ -663,7 +663,7 @@ async def test_scene_rows_are_owner_and_project_scoped(
             await versions.get_version(other_scene.id, version.id)
 
     other = await account_factory()
-    await login(client, other.email)
+    await login(client, other.id)
     other_project = await create_project(client)
     for owner_id, identifier in ((owner, another_project), (other.id, other_project)):
         async with project_writer(

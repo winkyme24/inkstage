@@ -66,7 +66,7 @@ def inline_manuscript_reader(monkeypatch):
 @pytest.fixture
 async def manuscript_project(client, account_factory):
     account = await account_factory()
-    await login(client, account.email)
+    await login(client, account.id)
     project = await create_project(client)
     root = f"/api/projects/{project}"
     return account.id, project, root
@@ -409,7 +409,7 @@ async def test_preview_confirm_binds_exact_file_choices_project_and_owner(
         ]
 
     other = await account_factory()
-    await login(client, other.email)
+    await login(client, other.id)
     other_project = await create_project(client)
     assert (
         await client.post(f"{path}/preview", files=files(source))
@@ -885,7 +885,7 @@ async def test_version_import_receipt_must_match_the_owner_and_project(
     owner, project_id, _ = manuscript_project
     same_owner_project = await create_project(client)
     stranger = await account_factory()
-    await login(client, stranger.email)
+    await login(client, stranger.id)
     stranger_project = await create_project(client)
     writer = app.state.write_session_factory
     for receipt_owner, receipt_project in (

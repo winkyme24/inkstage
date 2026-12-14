@@ -22,7 +22,6 @@ from app.ai.providers.fake import FakeAdapter
 from app.ai.router import AiRouter
 from app.ai.types import ProviderCredential, TextRequest, TextResult, Usage
 from app.core.errors import AppError
-from app.core.permissions import Role
 from app.db.base import utc_now
 from app.db.models import AssistAdoption, AssistItem, AssistRun, OutlineNode
 from app.services.assist.context import Anchor
@@ -38,9 +37,9 @@ from app.services.assist.tools import TOOLS
 from app.services.credentials import CredentialRepository
 from app.services.projects import project_writer
 from app.services.scene_context_data import SCENE_RUN_TOOLS
-from tests.accounts.conftest import AccountFactory
 from tests.async_wait import active_timeout, wait_with_active_timeout
-from tests.test_identities import login
+from tests.isolation.registry import AccountFactory
+from tests.test_identities import login, set_test_locale
 
 PREFIX = "/api/projects/{project_id}/assist/runs"
 ADOPTIONS = "/api/projects/{project_id}/assist/adoptions"
@@ -117,7 +116,7 @@ async def configured(
     app: FastAPI, client: AsyncClient, account_factory: AccountFactory
 ) -> tuple[UUID, UUID, Script, AiRouter]:
     author = await account_factory()
-    await login(client, author.email)
+    await login(client, author.id)
     project_id = await project(client)
     reply = await client.post(
         "/api/me/credentials",
@@ -650,21 +649,21 @@ async def test_restart_interrupts_queued_and_running(
             ).status == "interrupted"
 
 
-@pytest.mark.parametrize("role", [Role.USER, Role.ADMIN])
+@pytest.mark.parametrize("management", [False, True], ids=["ordinary", "management"])
 async def test_assist_route_isolation(
     configured: tuple[UUID, UUID, Script, AiRouter],
     client: AsyncClient,
     account_factory: AccountFactory,
-    role: Role,
+    management: bool,
 ) -> None:
     _, first, _, _ = configured
     run = await enqueue(client, first)
     own = PREFIX.format(project_id=first)
     owner_run = await terminal(client, f"{own}/{run['id']}")
     item = owner_run["items"][0]["id"]
-    other = await account_factory(role)
+    other = await account_factory(management=management)
     client.cookies.clear()
-    await login(client, other.email)
+    await login(client, other.id)
     other_project = await project(client)
     other_path = PREFIX.format(project_id=other_project)
     assert (await client.get(other_path)).json() == []
@@ -699,7 +698,7 @@ async def test_assist_composite_foreign_keys(
     same_owner_project = await project(client)
     other = await account_factory()
     client.cookies.clear()
-    await login(client, other.email)
+    await login(client, other.id)
     other_project = await project(client)
     items = AssistItem.__table__
     nodes = OutlineNode.__table__
@@ -737,7 +736,7 @@ def test_mixed_anchor_shape_is_rejected() -> None:
         Anchor.model_validate({"node_id": str(uuid4()), "parent_id": None})
 
 
-async def test_output_truncation(configured, client):
+async def test_output_truncation(configured, client, engine):
     _, project_id, fake, _ = configured
     fake.response = "{"
     fake.truncated = True
@@ -750,9 +749,7 @@ async def test_output_truncation(configured, client):
     assert detail["error_code"] == "assist.output_truncated"
     messages = fake.app.state.messages
     assert detail["error_message"] == messages["en"][detail["error_code"]]
-    assert (
-        await client.put("/api/local/settings/locale", json={"locale": "zh-CN"})
-    ).status_code == 204
+    await set_test_locale(engine, configured[0], "zh-CN")
     headers = {"Accept-Language": "en"}
     translated = {**detail, "error_message": messages["zh-CN"][detail["error_code"]]}
     assert (await client.get(path, headers=headers)).json() == translated
@@ -839,10 +836,10 @@ async def test_run_history_costs_and_live_anchor_titles(
     sibling = await add_node(
         f"/api/projects/{sibling_project}/outline/nodes", "Sample from another project"
     )
-    other = await account_factory(Role.ADMIN)
+    other = await account_factory(management=True)
     original_cookies = dict(client.cookies)
     client.cookies.clear()
-    await login(client, other.email)
+    await login(client, other.id)
     foreign_project = await project(client)
     foreign = await add_node(
         f"/api/projects/{foreign_project}/outline/nodes", "Sample from another account"
@@ -878,7 +875,7 @@ async def test_tool_readiness_is_scoped_and_uses_router_rules(
     path = "/api/assist/tools"
     assert (await client.get(path)).status_code == 401
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     ai: AiRouter = app.state.ai
     ai.catalogue = Catalogue(
         tiers={"text.fast": (), "text.strong": ()},
@@ -947,9 +944,9 @@ async def test_tool_readiness_is_scoped_and_uses_router_rules(
     assert reply.status_code == 200
     await check(expected)
 
-    other = await account_factory(Role.ADMIN)
+    other = await account_factory(management=True)
     client.cookies.clear()
-    await login(client, other.email)
+    await login(client, other.id)
     await check(set())
     assert not fake.started.is_set()
     async with ai.meter.read() as session:

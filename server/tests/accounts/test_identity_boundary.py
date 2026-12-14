@@ -19,6 +19,8 @@ LEGACY_ACCOUNT_READS = {
     "core/permissions.py": {"actor.role", "target.role"},
     # CLI and setup still find accounts by email and enforce admin uniqueness.
     "services/accounts.py": {"User.email", "User.role"},
+    # Session issuance checks the enabled state at the shared identity boundary.
+    "services/identity.py": {"user.status"},
 }
 
 # These attributes describe model calls, application errors or owned records.

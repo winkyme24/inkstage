@@ -35,17 +35,15 @@ from app.ai.types import (
     TextResult,
 )
 from app.core.config import Settings
-from app.core.permissions import Role
 from app.db.base import Base, utc_now
 from app.db.migrations.runner import migration_plan
 from app.db.models import Action
 from app.extensions.loader import discover_extensions
 from app.main import create_app
 from app.services.assist import runs as assist_runs
-from tests.accounts.conftest import AccountFactory
 from tests.async_wait import wait_with_active_timeout
 from tests.isolation import registry
-from tests.isolation.registry import IsolationContribution, Resource
+from tests.isolation.registry import AccountFactory, IsolationContribution, Resource
 from tests.isolation.test_ai_metering import OBSERVED, add_credential
 from tests.isolation.test_extension_data import (
     assert_cross_owner_isolation,
@@ -71,14 +69,16 @@ async def sample(
     engine: AsyncEngine,
     settings: Settings,
     account_db: None,
-    monkeypatch: pytest.MonkeyPatch,
+    replace_extension_entry_points: pytest.MonkeyPatch,
 ) -> AsyncIterator[PayerSample]:
     model = map_ledger()
     extension = PayerSample(model)
-    install(monkeypatch, extension)
+    install(replace_extension_entry_points, extension)
     contribution = IsolationContribution({model: RESOURCE}, {})
     entries = (TestEntryPoint(lambda: contribution),)
-    monkeypatch.setattr(registry, "entry_points", lambda **_: entries)
+    replace_extension_entry_points.setattr(
+        registry, "entry_points", lambda **_: entries
+    )
     migration = migration_plan(settings, discover_extensions())[1]
     await asyncio.to_thread(migration.upgrade)
     try:
@@ -110,7 +110,7 @@ async def test_payer_ledger_isolation(
     assert_owned_keys()
     assert_route_coverage(app)
     await assert_extension_guards(engine)
-    await assert_cross_owner_isolation(RESOURCE, Role.USER, client, account_factory)
+    await assert_cross_owner_isolation(RESOURCE, False, client, account_factory)
 
 
 @pytest.mark.parametrize("stream", [False, True])
@@ -129,7 +129,7 @@ async def test_payer_dispatch_and_savepoint(
         payer.fail.add(hook_failure)
     ai: AiRouter = app.state.ai
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     assert (await client.get("/api/payers")).json() == [
         {"id": "own_keys", "unit": "usd", "reserves": False},
         {"id": payer.id, "unit": payer.unit, "reserves": False},
@@ -198,7 +198,7 @@ async def test_payer_refusal_named_credential_and_no_fallback(
     payer = sample.payer
     ai: AiRouter = app.state.ai
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     key = await add_credential(client)
     ai.adapters = {"anthropic": FakeAdapter(ANSWER, OBSERVED)}
     payer.disabled_for = user.id
@@ -275,7 +275,7 @@ async def test_payer_credential_availability_is_per_model(
         return ProviderCredential(model, SAMPLE_KEY)
 
     monkeypatch.setattr(payer, "credential", credential)
-    await login(client, (await account_factory()).email)
+    await login(client, (await account_factory()).id)
     response = await client.post(
         "/api/playground/generate", json={**BODY, "payer": payer.id}
     )
@@ -299,7 +299,7 @@ async def test_payer_slots_failure_is_sanitized(
     slots = AsyncMock(side_effect=RuntimeError(SAMPLE_KEY))
     monkeypatch.setattr(payer, "slots", slots)
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     await add_credential(client)
     ai.adapters = {"anthropic": FakeAdapter(ANSWER, OBSERVED)}
 
@@ -433,7 +433,7 @@ async def test_run_endings(
     ending: str,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     project = await create_project(client)
     ai: AiRouter = app.state.ai
     started = asyncio.Event()

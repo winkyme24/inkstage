@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.core.config import SERVER_DIR
 from app.db.models import AssistAdoption, AssistItem, Idea, OutlineNode
 from app.services.outline import POSITION_GAP
-from tests.accounts.conftest import AccountFactory
+from tests.isolation.registry import AccountFactory
 from tests.isolation.test_adoption import item_path, make_node, proposal
 from tests.isolation.test_adoption_records import Configured
 from tests.isolation.test_adoption_undo import detail_url, post_adoption, undo
@@ -156,7 +156,7 @@ async def test_0010_preserves_existing_nodes_and_idea_verification(
     engine: AsyncEngine,
 ) -> None:
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     project_id = await project(client)
     reply = await client.post(
         f"/api/projects/{project_id}/outline/nodes", json={"title": "Existing outline"}
@@ -298,7 +298,7 @@ async def test_0011_backfills_legacy_unplaced_order(
     client: AsyncClient, account_factory: AccountFactory, engine: AsyncEngine
 ) -> None:
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     project_id = await project(client)
     ids = []
     for title in ("Older", "Newer", "Same time"):

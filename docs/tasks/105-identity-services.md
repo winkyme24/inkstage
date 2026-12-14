@@ -12,3 +12,9 @@ Review order is coordinator review, then architect final review.
 - Make tests that require a particular identity select it explicitly. Describe the service and test contracts in the extension design.
 
 P3 owns removal of legacy account features. Routes and screens are outside this task.
+
+## Identity choices in the test suite
+
+- The isolation fixtures choose the installed identity when it provides an account fixture. Locale assertions in the assist, bundle, scene API, scene budget and SQLite lock tests set the account locale through test setup. Concurrent sign-in uses the selected identity's sign-in callback.
+- Route coverage selects the personal routes, the fallback test sign-in, or the installed extension's declared routes according to the identity in use.
+- Legacy account tests explicitly select the legacy email identity. Personal owner tests and launcher subprocess tests explicitly select the personal identity. The interactive trial test supplies its own launcher handoff response.

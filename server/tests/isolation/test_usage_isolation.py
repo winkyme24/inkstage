@@ -14,12 +14,11 @@ from app.ai.metering import Attempt, actions, calls, pending_calls, usage
 from app.ai.providers.fake import FakeAdapter
 from app.ai.types import ProviderCredential, TextDelta, TextRequest, TextResult, Usage
 from app.core.ownership import OwnedMixin, unscoped
-from app.core.permissions import Role
 from app.db.base import utc_now
 from app.db.models import Action, ModelCall, UsageEvent
 from app.db.session import make_session_factory
 from app.main import create_app
-from tests.accounts.conftest import AccountFactory
+from tests.isolation.registry import AccountFactory
 from tests.test_identities import login
 
 from .test_ai_metering import add_credential
@@ -46,7 +45,7 @@ async def example(
     account_factory: AccountFactory,
 ) -> tuple[UUID, UUID, UUID, UUID]:
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     credential_id = await add_credential(client)
     result = await client.post(
         "/api/playground/generate",
@@ -93,7 +92,7 @@ async def test_playground_attempt_is_committed_before_provider_and_settled_once(
     app: FastAPI, client: AsyncClient, account_factory: AccountFactory, streamed: bool
 ) -> None:
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     credential_id = await add_credential(client, cap="1")
     observed: list[UUID] = []
 
@@ -242,7 +241,7 @@ async def test_failed_settlement_becomes_unknown_without_restart(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     credential = await add_credential(client, cap="1")
     ai = app.state.ai
     attempts: list[Attempt] = []
@@ -315,7 +314,7 @@ async def test_usage_action_pages_start_with_the_newest_actions(
     account_factory: AccountFactory,
 ) -> None:
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     start = utc_now()
     async with make_session_factory(engine).begin() as session:
         repository = actions(session, owner.id)
@@ -351,10 +350,10 @@ async def test_usage_action_pages_start_with_the_newest_actions(
     METERING_REGISTRY.values(),
     ids=[model.__name__ for model in METERING_REGISTRY],
 )
-@pytest.mark.parametrize("other_role", [Role.USER, Role.ADMIN])
+@pytest.mark.parametrize("management", [False, True], ids=["ordinary", "management"])
 async def test_usage_routes_do_not_expose_another_owner(
     resource: UsageResource,
-    other_role: Role,
+    management: bool,
     client: AsyncClient,
     account_factory: AccountFactory,
     fake_usage: None,
@@ -367,9 +366,9 @@ async def test_usage_routes_do_not_expose_another_owner(
     summary = "/api/me/usage/summary"
     assert (await client.get(summary, params={"month": month})).json()["models"]
 
-    other = await account_factory(other_role)
+    other = await account_factory(management=management)
     client.cookies.clear()
-    await login(client, other.email)
+    await login(client, other.id)
     assert (await client.get(path)).status_code == 404
     assert (await client.get(resource.route)).json() == []
     assert (await client.get(summary, params={"month": month})).json() == {
