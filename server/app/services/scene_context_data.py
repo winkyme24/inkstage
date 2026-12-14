@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from enum import IntEnum
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
@@ -11,6 +12,7 @@ from app.services.scene_data import (
     ContextCut,
     Digest,
     DraftRevision,
+    SceneContextManifest,
     SceneLength,
     Size,
     VersionFormat,
@@ -131,3 +133,65 @@ class ContextBlock:
     number: int
     content: str = field(repr=False)
     cache: bool = False
+
+
+class StandardBlock(IntEnum):
+    PROJECT_RULES = 1
+    STYLE = 2
+    OUTLINE = 3
+    CAST = 4
+    EARLIER_TEXT = 5
+    SURROUNDINGS = 6
+    NEXT_TEXT = 7
+    SCENE = 8
+
+
+@dataclass(frozen=True)
+class ClosingBlock:
+    content: str = field(repr=False)
+    counts_toward_limit: bool = True
+
+
+@dataclass(frozen=True)
+class SceneContextRead:
+    system: str = field(repr=False)
+    blocks: tuple[StandardBlock, ...]
+    closing: tuple[ClosingBlock, ...] = ()
+    # Count blocks after the system text. Zero marks the system text alone.
+    cache_prefix_blocks: int | None = None
+    context_size: Size | None = None
+    earlier_scene_ids: tuple[UUID, ...] = ()
+    target_length: SceneLength | None = None
+    reference_labels: bool = False
+
+    def __post_init__(self) -> None:
+        if len(set(self.blocks)) != len(self.blocks):
+            raise ValueError("Standard context blocks must be unique")
+        if self.cache_prefix_blocks is not None and not (
+            0 <= self.cache_prefix_blocks <= len(self.blocks) + len(self.closing)
+        ):
+            raise ValueError("Cache boundary is outside the context")
+        if len(self.earlier_scene_ids) > 3 or len(set(self.earlier_scene_ids)) != len(
+            self.earlier_scene_ids
+        ):
+            raise ValueError("Choose up to three distinct earlier scenes")
+        if self.earlier_scene_ids and StandardBlock.EARLIER_TEXT not in self.blocks:
+            raise ValueError("Earlier scene picks require the earlier text block")
+
+
+class ContextReference(StrictFields):
+    kind: Literal["rule", "card", "node", "scene", "version"]
+    id: UUID
+    # Rules have no revision field. Text references use the version number.
+    revision: int | None
+
+
+class ReaderContextManifest(SceneContextManifest):
+    references: dict[str, ContextReference] = Field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class SceneContext:
+    blocks: tuple[ContextBlock, ...] = field(repr=False)
+    preview: ContextSizePreview
+    manifest: ReaderContextManifest

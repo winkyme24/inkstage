@@ -60,6 +60,28 @@ class DraftSource(Enum):
     INHERIT = auto()
 
 
+async def save_scene_draft_version(
+    store: SceneStore,
+    scene_id: UUID,
+    revision: int,
+    *,
+    format: VersionFormat = "prose",
+    moment: Literal["kept", "base"] = "base",
+) -> SceneVersion:
+    """Save the checked draft in the caller's write transaction, reusing its version."""
+    versions = SceneVersions(store, format)
+    scene, draft = await versions._checked_draft(scene_id, revision)
+    if draft is None:
+        raise AppError("not_found", 404)
+    return await versions._snapshot(
+        scene,
+        versions._draft_text(draft),
+        moment,
+        missing=versions._missing(draft),
+        source_version_id=draft.source_version_id,
+    )
+
+
 class SceneVersions:
     def __init__(self, store: SceneStore, format: VersionFormat = "prose") -> None:
         self.store = store
@@ -336,15 +358,8 @@ class SceneVersions:
     async def snapshot_draft(
         self, scene_id: UUID, revision: int, moment: Literal["kept", "base"]
     ) -> SceneVersion:
-        scene, draft = await self._checked_draft(scene_id, revision)
-        if draft is None:
-            raise AppError("not_found", 404)
-        return await self._snapshot(
-            scene,
-            self._draft_text(draft),
-            moment,
-            missing=self._missing(draft),
-            source_version_id=draft.source_version_id,
+        return await save_scene_draft_version(
+            self.store, scene_id, revision, format=self.format, moment=moment
         )
 
     async def replace_draft(

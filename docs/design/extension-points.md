@@ -228,7 +228,10 @@ The ledger and `guide` are core work and follow their own designs, not this orde
 
 **Prompts.** An extension keeps its prompts in its own package, as versioned files in the format the core uses (a `version:` header line), reads them with its own loader, and records on each run the versions it used. The core's prompt directory is for core tools only.
 
-**Reading the story.** An extension reads projects, scenes, versions, cards and outline through the core's repositories and services, scoped to the signed-in owner. These are the core's internal modules, not a published API: they can change with any core commit, which is why an extension is pinned to one core commit and runs the core's suite against it (section 13). A service that an extension needs and that would be unsafe to call directly gets a named entry here when the need arises; none is needed for step 1.
+**Reading the story.** An extension reads projects, scenes, versions, cards and outline through the core's repositories and services, scoped to the signed-in owner. These modules can change with any core commit, which is why an extension is pinned to one core commit and runs the core's suite against it (section 13).
+
+- `app.services.scene_context.read_scene_context` assembles the caller's selected blocks in its read transaction with owner scoping, the core limits and cut order, a size preview and a text-free manifest with optional reference labels.
+- `app.services.scene_versions.save_scene_draft_version` checks the draft revision in the caller's owner-scoped write transaction and saves its version, reusing the existing version when the draft is unchanged.
 
 ## 11. Projects: deletion, export, import
 
