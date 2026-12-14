@@ -369,7 +369,11 @@ test("reports a card that disappeared and redirects an ended session before down
   await expect(page.getByText(en.cardsUnavailable)).toBeVisible();
   await page.getByRole("combobox", { name: en.scope }).selectOption("project");
   await page.getByRole("combobox", { name: en.format }).selectOption("bundle");
-  await page.request.delete("/api/local/session");
+  await expect(
+    await page.request.delete("/api/local/session", {
+      params: { lock: false },
+    }),
+  ).toBeOK();
   await page.getByRole("button", { name: en.downloadBundle }).click();
   await expect(
     page.getByRole("heading", { name: "Open Inkstage from its shortcut" }),

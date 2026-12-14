@@ -295,6 +295,9 @@ test("revises and continues against exact bases while preserving the draft", asy
   await page.goto(path + "?view=write");
   release();
   await page.unroute("**/assist/runs");
+  await expect(page.getByText(/找到先前的写作任务/u)).toBeVisible({
+    timeout: 15_000,
+  });
   const differentDraft = "海边另一扇门还开着。";
   await draft.fill(differentDraft);
   await page.getByRole("button", { name: "接着写", exact: true }).click();

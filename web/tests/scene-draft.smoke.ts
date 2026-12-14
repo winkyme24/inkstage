@@ -718,7 +718,11 @@ test("keeps a failed or lost draft and resumes after the session ends", async ({
   await expect(prose).toHaveValue(longer);
   await page.unroute(pattern);
 
-  await expect(await page.request.delete("/api/local/session")).toBeOK();
+  await expect(
+    await page.request.delete("/api/local/session", {
+      params: { lock: false },
+    }),
+  ).toBeOK();
   const final = longer + "她没有回头。";
   await prose.fill(final);
   await prose.press("Control+s");

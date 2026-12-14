@@ -433,7 +433,11 @@ for (const locale of ["en", "zh-CN"] as const) {
         await page.unroute(runEndpoint);
         await directionButton.click();
         await expect(directionInput).toHaveValue("只留批注");
-        await expect(await page.request.delete("/api/local/session")).toBeOK();
+        await expect(
+          await page.request.delete("/api/local/session", {
+            params: { lock: false },
+          }),
+        ).toBeOK();
         await page.reload();
         await expect(await openSmokeSession(page)).toBeOK();
         await page.goto(plan + "?view=compare");
