@@ -78,7 +78,7 @@ def main() -> None:
                 await session.execute(
                     update(User)
                     .where(User.id == identity.owner_id)
-                    .values(local_onboarded=True)
+                    .values(onboarded=True)
                 )
             return {"token": identity.issue_handoff()}
 

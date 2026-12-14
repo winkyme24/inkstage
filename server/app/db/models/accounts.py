@@ -56,8 +56,8 @@ class User(RecordMixin, Base):
     local_show_adopted_password: Mapped[bool] = mapped_column(
         default=False, server_default=text("false")
     )
-    local_onboarded: Mapped[bool] = mapped_column(
-        default=True, server_default=text("true")
+    onboarded: Mapped[bool] = mapped_column(
+        "local_onboarded", default=True, server_default=text("true")
     )
     local_network_enabled: Mapped[bool] = mapped_column(
         default=False, server_default=text("false")

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { AccountHeader } from "../../shell/AppFrame";
+import { saveAccountLocale } from "../../shell/account-preferences";
 import { useApi } from "../../shell/api-context";
 import { registerSetupRoute } from "../../shell/routes";
 import type { SetupScreenProps } from "../../shell/routes";
@@ -49,7 +50,7 @@ function SetupScreen({ user, finish }: SetupScreenProps) {
 
   async function chooseLanguage(values: FormData) {
     const locale = values.get("locale") === "zh-CN" ? "zh-CN" : "en";
-    await api.PUT("/api/local/settings/locale", { body: { locale } });
+    await saveAccountLocale(api, locale);
     await i18n.changeLanguage(locale);
     setStep(key.data ? "project" : "key");
   }

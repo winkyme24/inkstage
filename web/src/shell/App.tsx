@@ -13,6 +13,7 @@ import {
   useNavigate,
 } from "react-router";
 import { createApi } from "../api/client";
+import type { Api } from "../api/client";
 import { ApiError } from "../api/errors";
 import type { components } from "../api/schema";
 import { saveSessionKey, SESSION_KEY_HEADER } from "../api/session-key";
@@ -41,6 +42,7 @@ import { screenPattern, setupRoute, shellRoutes } from "./routes";
 import type { SessionUser } from "./session-types";
 import { watchSetupToken } from "./setup-token";
 import type { SetupToken } from "./setup-token";
+import { registeredSignIn } from "./sign-in";
 import { FeatureStatesContext, useSessionFeatures } from "./useFeatures";
 import { UserContext } from "./user-context";
 import styles from "./App.module.css";
@@ -84,8 +86,14 @@ function focusMain() {
 
 type ReturnAddress = { path: string; userId?: string };
 
-function SignOut({ perform }: { perform: () => Promise<void> }) {
-  const { t } = useTranslation();
+function SignOut({
+  labelKey,
+  perform,
+}: {
+  labelKey?: string;
+  perform: () => Promise<void>;
+}) {
+  const { t, i18n } = useTranslation();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ApiError>();
 
@@ -112,7 +120,7 @@ function SignOut({ perform }: { perform: () => Promise<void> }) {
         aria-disabled={pending}
         onClick={() => void signOut()}
       >
-        {t("auth:signOut")}
+        {labelKey ? i18n.getFixedT(i18n.language)(labelKey) : t("auth:signOut")}
       </button>
       {error && (
         <p role="alert">
@@ -203,6 +211,23 @@ function sessionHome(userId: string) {
   return projectId ? projectPath(projectId) : projectsPath;
 }
 
+function SessionFeatures({
+  api,
+  user,
+  children,
+}: {
+  api: Api;
+  user: SessionUser | null;
+  children: ReactNode;
+}) {
+  const states = useSessionFeatures(api, user);
+  return (
+    <FeatureStatesContext.Provider value={states}>
+      {children}
+    </FeatureStatesContext.Provider>
+  );
+}
+
 function Shell({
   language,
   initialLocale,
@@ -215,6 +240,7 @@ function Shell({
   setupToken: SetupToken;
 }) {
   const { t } = useTranslation();
+  const signIn = registeredSignIn();
   const location = useLocation();
   const navigate = useNavigate();
   const [user, setUser] = useState<SessionUser | null>(null);
@@ -293,6 +319,7 @@ function Shell({
         ) {
           const formerUser = identity.current;
           if (formerUser || !address.current) rememberAddress(formerUser?.id);
+          if (signIn) saveSessionKey(null);
           changeSession(null);
           void language.changeLanguage(initialLocale);
         } else if (
@@ -319,10 +346,6 @@ function Shell({
   );
 
   const [meta, setMeta] = useState<components["schemas"]["MetaResponse"]>();
-  const featureStates = useSessionFeatures(
-    api,
-    ready && !originMismatch && !startupError ? user : null,
-  );
   const [challenge, setChallenge] = useState<string>();
   const [showAdoptedPassword, setShowAdoptedPassword] = useState(false);
   const [storageUnavailable, setStorageUnavailable] = useState(false);
@@ -331,13 +354,12 @@ function Shell({
     result: Promise<components["schemas"]["SessionOutput"] | undefined>;
   }>(undefined);
 
-  useEffect(
-    () =>
-      watchSetupToken(setupToken, () => {
-        setAttempt((value) => value + 1);
-      }),
-    [setupToken],
-  );
+  useEffect(() => {
+    if (signIn) return;
+    return watchSetupToken(setupToken, () => {
+      setAttempt((value) => value + 1);
+    });
+  }, [setupToken, signIn]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -352,7 +374,7 @@ function Shell({
         if (signal.aborted) return;
         setMeta(metadata);
         const probe = createApi(language, () => {});
-        const token = setupToken.current;
+        const token = signIn ? undefined : setupToken.current;
         if (token) {
           if (exchange.current?.token !== token) {
             exchange.current = {
@@ -397,21 +419,28 @@ function Shell({
         );
         if (signal.aborted) return;
         if (!account) {
+          if (signIn) saveSessionKey(null);
           if (identity.current) changeSession(null);
           return;
         }
-        if (!account.first_run) await language.changeLanguage(account.locale);
+        if (signIn || !account.first_run)
+          await language.changeLanguage(account.locale);
         if (!signal.aborted) {
-          if (account.password_change_required) rememberAddress(account.id);
-          else if (
+          if (
+            (signIn || !account.password_change_required) &&
             address.current?.userId &&
             address.current.userId !== account.id
           ) {
             address.current = undefined;
             void navigate(sessionHome(account.id), { replace: true });
+          } else if (account.password_change_required)
+            rememberAddress(account.id);
+          if (signIn && identity.current?.id !== account.id)
+            changeSession(account);
+          else {
+            identity.current = account;
+            setUser(account);
           }
-          identity.current = account;
-          setUser(account);
         }
       } catch (failure) {
         if (signal.aborted) return;
@@ -427,8 +456,10 @@ function Shell({
           setStartupError(failure);
       } finally {
         if (!signal.aborted) {
-          setupToken.current = undefined;
-          exchange.current = undefined;
+          if (!signIn) {
+            setupToken.current = undefined;
+            exchange.current = undefined;
+          }
           setReady(true);
         }
       }
@@ -436,7 +467,7 @@ function Shell({
 
     void bootstrap();
     return () => controller.abort();
-  }, [api, attempt, language, setupToken]);
+  }, [api, attempt, language, setupToken, signIn]);
 
   useEffect(() => {
     // A 401 can save a new return address before this render's effect runs.
@@ -499,6 +530,15 @@ function Shell({
   }
 
   async function completeSignOut() {
+    if (signIn) {
+      await signIn.signOut.perform(api);
+      address.current = undefined;
+      saveSessionKey(null);
+      changeSession(null);
+      void language.changeLanguage(initialLocale);
+      void navigate("/", { replace: true });
+      return;
+    }
     const current = identity.current;
     const { data } = await api.DELETE("/api/local/session");
     address.current = undefined;
@@ -514,7 +554,9 @@ function Shell({
   async function finishSetup() {
     const current = identity.current;
     if (!current?.first_run) return;
-    await api.POST("/api/local/setup-complete");
+    await api.POST(
+      signIn ? "/api/current-user/setup-complete" : "/api/local/setup-complete",
+    );
     if (identity.current !== current) return;
     const finished = { ...current, first_run: false };
     identity.current = finished;
@@ -551,6 +593,17 @@ function Shell({
     }
   }
 
+  function refreshSession() {
+    setReady(false);
+    setAttempt((count) => count + 1);
+  }
+
+  function acceptSignIn(key: string | null) {
+    if (!saveSessionKey(key)) return false;
+    refreshSession();
+    return true;
+  }
+
   function screen() {
     const pathname = routePath(location.pathname);
 
@@ -581,7 +634,30 @@ function Shell({
         </Main>
       );
 
-    if (user?.password_change_required) {
+    if (!user) {
+      return (
+        <>
+          <AccountHeader />
+          <Main flush>
+            {signIn ? (
+              <signIn.Screen signedIn={acceptSignIn} />
+            ) : (
+              <AuthScreen
+                mode={
+                  !storageUnavailable && (challenge || meta?.network_password)
+                    ? "unlock"
+                    : "shortcut"
+                }
+                submit={unlock}
+                showAdoptedPassword={showAdoptedPassword}
+              />
+            )}
+          </Main>
+        </>
+      );
+    }
+
+    if (!signIn && user.password_change_required) {
       return pathname === "/password" ? (
         <>
           <AccountHeader />
@@ -599,8 +675,36 @@ function Shell({
       );
     }
 
+    const content = signedInScreen(pathname, user);
+    if (!signIn) return content;
+
+    const { Gate } = signIn;
+    const workspace = (
+      <SessionFeatures api={api} user={user}>
+        {content}
+      </SessionFeatures>
+    );
+    return Gate ? (
+      <UserContext.Provider value={user}>
+        <Gate
+          key={user.id}
+          user={user}
+          refresh={refreshSession}
+          signOut={
+            <SignOut perform={signOut} labelKey={signIn.signOut.labelKey} />
+          }
+        >
+          {workspace}
+        </Gate>
+      </UserContext.Provider>
+    ) : (
+      workspace
+    );
+  }
+
+  function signedInScreen(pathname: string, user: SessionUser) {
     const setup = setupRoute();
-    if (setup && user && pathname === setup.path) {
+    if (setup && pathname === setup.path) {
       return (
         <UserContext.Provider value={user}>
           <RenderBoundary>
@@ -610,27 +714,10 @@ function Shell({
       );
     }
 
-    if (!user)
-      return (
-        <>
-          <AccountHeader />
-          <Main flush>
-            <AuthScreen
-              mode={
-                !storageUnavailable && (challenge || meta?.network_password)
-                  ? "unlock"
-                  : "shortcut"
-              }
-              submit={unlock}
-              showAdoptedPassword={showAdoptedPassword}
-            />
-          </Main>
-        </>
-      );
-
     if (setup && user.first_run) return <Navigate replace to="/setup" />;
 
-    if (pathname !== "/password" && publicPaths.has(pathname)) {
+    const passwordPage = !signIn && pathname === "/password";
+    if (!passwordPage && publicPaths.has(pathname)) {
       const destination =
         address.current?.userId === user.id
           ? address.current.path
@@ -639,14 +726,12 @@ function Shell({
     }
 
     const projectId = matchPath("/p/:project/*", pathname)?.params.project;
-    const pattern =
-      pathname === "/password" ? pathname : screenPattern(pathname);
-    const content =
-      pathname === "/password" ? (
-        <PasswordSettingsScreen submit={changePassword} />
-      ) : (
-        <RegisteredScreen pattern={pattern} />
-      );
+    const pattern = passwordPage ? pathname : screenPattern(pathname);
+    const content = passwordPage ? (
+      <PasswordSettingsScreen submit={changePassword} />
+    ) : (
+      <RegisteredScreen pattern={pattern} />
+    );
     function frame(
       region: ReactNode,
       title?: ReactNode,
@@ -656,8 +741,12 @@ function Shell({
         <AppFrame
           projectLabel={title}
           projectMissing={projectMissing}
-          showStatus={pathname !== "/password"}
-          signOut={user?.start_password_set && <SignOut perform={signOut} />}
+          showStatus={!passwordPage}
+          signOut={
+            (signIn || user.start_password_set) && (
+              <SignOut perform={signOut} labelKey={signIn?.signOut.labelKey} />
+            )
+          }
           accountHint={setup?.AccountHint}
           savedRevision={
             notices.find((notice) => notice.savedOn === noticeScreen(location))
@@ -671,7 +760,7 @@ function Shell({
             )
           }
         >
-          <Main pattern={pattern} flush={pathname === "/password"}>
+          <Main pattern={pattern} flush={passwordPage}>
             {region}
           </Main>
         </AppFrame>
@@ -731,9 +820,16 @@ function Shell({
         <PricingDateContext.Provider
           value={meta?.official_prices_as_of ?? null}
         >
-          <FeatureStatesContext.Provider value={featureStates}>
-            {screen()}
-          </FeatureStatesContext.Provider>
+          {signIn ? (
+            screen()
+          ) : (
+            <SessionFeatures
+              api={api}
+              user={ready && !originMismatch && !startupError ? user : null}
+            >
+              {screen()}
+            </SessionFeatures>
+          )}
         </PricingDateContext.Provider>
       </NotifyContext.Provider>
       {signOutDrafts && (
@@ -743,9 +839,13 @@ function Shell({
           initialFocus={backToDrafts}
           title={t("drafts:signOutTitle")}
           description={
-            signOutUnsafe
-              ? t("drafts:signOutUnsafeHelp")
-              : t("drafts:signOutHelp")
+            signIn
+              ? signOutUnsafe
+                ? t("drafts:leaveSessionUnsafeHelp")
+                : t("drafts:leaveSessionHelp")
+              : signOutUnsafe
+                ? t("drafts:signOutUnsafeHelp")
+                : t("drafts:signOutHelp")
           }
           onOpenChange={(open) => {
             if (!open) setSignOutDrafts(undefined);
@@ -765,7 +865,9 @@ function Shell({
                 disabled={signOutBusy}
                 onClick={() => void confirmSignOut()}
               >
-                {t("drafts:keepAndSignOut")}
+                {signIn
+                  ? t("drafts:keepAndLeaveSession")
+                  : t("drafts:keepAndSignOut")}
               </button>
             </>
           }
