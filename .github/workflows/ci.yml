@@ -76,6 +76,8 @@ jobs:
             tests/test_api.py::test_openapi_cli_exports_named_api_types \
             tests/test_extension_loader.py tests/isolation/test_extension_data.py \
             tests/isolation/test_isolation.py tests/isolation/test_append_only_keys.py \
+            tests/isolation/test_undo_guards.py::test_undo_classification_accounts_for_live_references \
+            tests/isolation/test_payer.py::test_payer_ledger_isolation \
             tests/isolation/test_manuscript_reader.py::test_unsupported_or_incomplete_files
       - run: uv run pytest
       - run: uv run alembic upgrade head

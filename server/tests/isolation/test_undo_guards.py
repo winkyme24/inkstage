@@ -1,13 +1,16 @@
 import ast
 import inspect
+from collections.abc import Iterable, Mapping
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import JSON, Uuid, true
+import pytest
+from sqlalchemy import JSON, Table, Uuid, true
 
 from app.core.config import SERVER_DIR
 from app.db.base import Base
 from app.db.models import OutlineNode
+from app.extensions.loader import _CORE_TABLES
 from app.services.entities import EntityStore
 from app.services.entity_data import MODELS, EntityContent
 from app.services.manuscript_import.store import Receipt
@@ -26,16 +29,53 @@ from app.services.output_data import (
 )
 from app.services.projects import ProjectChildRepository, project_writer
 from app.services.scene_data import SceneBrief
+from tests.isolation.registry import UndoJsonColumn, extension_contributions
 from tests.isolation.test_adoption_records import Configured
 from tests.isolation.test_assist import configured as configured
 
 
+def undo_foreign_keys(tables: Iterable[Table]) -> set[tuple[str, str, str, str]]:
+    return {
+        (table.name, fk.parent.name, fk.column.table.name, fk.column.name)
+        for table in tables
+        for fk in table.foreign_keys
+        if fk.column.table.name in {"outline_nodes", "entities"}
+    }
+
+
+def undo_json_columns(tables: Iterable[Table]) -> set[tuple[str, str]]:
+    return {
+        (table.name, column.name)
+        for table in tables
+        for column in table.columns
+        if column.type._type_affinity is JSON
+    }
+
+
+def assert_extension_json_classified(
+    columns: set[tuple[str, str]],
+    declarations: Mapping[tuple[str, str], UndoJsonColumn],
+) -> None:
+    missing = columns - declarations.keys()
+    assert not missing, f"Undeclared extension JSON columns: {sorted(missing)}"
+    stale = declarations.keys() - columns
+    assert not stale, f"Unknown extension JSON columns: {sorted(stale)}"
+    for column, declaration in declarations.items():
+        label = ".".join(column)
+        assert declaration.kind == "snapshot", (
+            f"{label}: extension live references require an adoption undo hook"
+        )
+        assert declaration.reason.strip(), (
+            f"{label}: extension snapshot requires a reason"
+        )
+
+
 def test_undo_classification_accounts_for_live_references() -> None:
-    targets = {"outline_nodes", "entities"}
-    tables = Base.metadata.tables
+    declarations = extension_contributions().undo_json_columns
+    extension_tables = set(Base.metadata.tables.values()) - _CORE_TABLES
     assert {
         f"{table.name}.{column.name}"
-        for table in tables.values()
+        for table in _CORE_TABLES
         for column in table.columns
         if isinstance(column.type, Uuid)
         and column.name.endswith(
@@ -44,12 +84,7 @@ def test_undo_classification_accounts_for_live_references() -> None:
         and not column.foreign_keys
         and not column.primary_key
     } == set()
-    assert {
-        (table.name, fk.parent.name, fk.column.table.name, fk.column.name)
-        for table in tables.values()
-        for fk in table.foreign_keys
-        if fk.column.table.name in targets
-    } == {
+    assert undo_foreign_keys(_CORE_TABLES) == {
         # The outline classifier keeps parents of surviving children.
         ("outline_nodes", "parent_id", "outline_nodes", "id"),
         ("outline_nodes", "owner_id", "outline_nodes", "owner_id"),
@@ -70,10 +105,7 @@ def test_undo_classification_accounts_for_live_references() -> None:
         ("scene_nodes", "project_id", "outline_nodes", "project_id"),
     }
     assert {
-        f"{table.name}.{column.name}"
-        for table in tables.values()
-        for column in table.columns
-        if isinstance(column.type, JSON)
+        f"{table}.{column}" for table, column in undo_json_columns(_CORE_TABLES)
     } == {
         # Live references handled by classify_cards.
         "outline_nodes.entity_ids",
@@ -110,6 +142,42 @@ def test_undo_classification_accounts_for_live_references() -> None:
         "projects.writing",
         "scene_versions.content",
     }
+    extension_references = undo_foreign_keys(extension_tables)
+    assert not extension_references, (
+        f"Extension foreign keys to adoption undo targets require an undo hook: "
+        f"{sorted(extension_references)}"
+    )
+    assert_extension_json_classified(undo_json_columns(extension_tables), declarations)
+
+
+@pytest.mark.parametrize(
+    ("columns", "declarations", "error"),
+    [
+        ({("x_sample_records", "snapshot")}, {}, "Undeclared extension JSON"),
+        (
+            set(),
+            {("ideas", "tags"): UndoJsonColumn("snapshot", "Saved tags")},
+            "Unknown extension JSON",
+        ),
+        (
+            {("x_sample_records", "snapshot")},
+            {("x_sample_records", "snapshot"): UndoJsonColumn("live_reference")},
+            "require an adoption undo hook",
+        ),
+        (
+            {("x_sample_records", "snapshot")},
+            {("x_sample_records", "snapshot"): UndoJsonColumn("snapshot", " ")},
+            "snapshot requires a reason",
+        ),
+    ],
+)
+def test_extension_undo_json_inventory_rejects_invalid_declarations(
+    columns: set[tuple[str, str]],
+    declarations: Mapping[tuple[str, str], UndoJsonColumn],
+    error: str,
+) -> None:
+    with pytest.raises(AssertionError, match=error):
+        assert_extension_json_classified(columns, declarations)
 
 
 def uuid_paths(schema: dict[str, Any]) -> set[str]:

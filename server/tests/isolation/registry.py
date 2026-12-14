@@ -1,6 +1,7 @@
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.metadata import entry_points
+from typing import Literal
 from uuid import UUID
 
 from httpx import AsyncClient
@@ -35,21 +36,34 @@ class Resource:
 
 
 @dataclass(frozen=True)
+class UndoJsonColumn:
+    kind: Literal["snapshot", "live_reference"]
+    reason: str = ""
+
+
+@dataclass(frozen=True)
 class IsolationContribution:
     resources: Mapping[type[OwnedMixin], Resource]
     route_allow_list: Mapping[tuple[str, str], str]
+    undo_json_columns: Mapping[tuple[str, str], UndoJsonColumn] = field(
+        default_factory=dict
+    )
 
 
 def extension_contributions() -> IsolationContribution:
     resources: dict[type[OwnedMixin], Resource] = {}
     routes: dict[tuple[str, str], str] = {}
+    undo_json_columns: dict[tuple[str, str], UndoJsonColumn] = {}
     for entry in entry_points(group="inkstage.extension_tests"):
         exported = entry.load()
         contribution = exported() if callable(exported) else exported
         assert isinstance(contribution, IsolationContribution)
         assert not resources.keys() & contribution.resources.keys()
         assert not routes.keys() & contribution.route_allow_list.keys()
+        duplicates = undo_json_columns.keys() & contribution.undo_json_columns.keys()
+        assert not duplicates, f"Duplicate undo JSON declarations: {sorted(duplicates)}"
         assert all(contribution.route_allow_list.values())
         resources.update(contribution.resources)
         routes.update(contribution.route_allow_list)
-    return IsolationContribution(resources, routes)
+        undo_json_columns.update(contribution.undo_json_columns)
+    return IsolationContribution(resources, routes, undo_json_columns=undo_json_columns)

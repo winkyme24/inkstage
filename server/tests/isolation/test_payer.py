@@ -71,14 +71,16 @@ async def sample(
     engine: AsyncEngine,
     settings: Settings,
     account_db: None,
-    monkeypatch: pytest.MonkeyPatch,
+    replace_extension_entry_points: pytest.MonkeyPatch,
 ) -> AsyncIterator[PayerSample]:
     model = map_ledger()
     extension = PayerSample(model)
-    install(monkeypatch, extension)
+    install(replace_extension_entry_points, extension)
     contribution = IsolationContribution({model: RESOURCE}, {})
     entries = (TestEntryPoint(lambda: contribution),)
-    monkeypatch.setattr(registry, "entry_points", lambda **_: entries)
+    replace_extension_entry_points.setattr(
+        registry, "entry_points", lambda **_: entries
+    )
     migration = migration_plan(settings, discover_extensions())[1]
     await asyncio.to_thread(migration.upgrade)
     try:

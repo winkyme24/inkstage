@@ -3,8 +3,9 @@ from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter
-from sqlalchemy import true
+from sqlalchemy import JSON, text, true
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.ai.payer import Payer
 from app.core.auth import CurrentUser
@@ -15,7 +16,7 @@ from app.db.models.projects import project_child_constraints
 from app.db.session import SessionDependency, WriteSession
 from app.extensions import EXTENSION_API, Core, FeatureState
 from app.services.projects import project_children
-from tests.isolation.registry import IsolationContribution, Resource
+from tests.isolation.registry import IsolationContribution, Resource, UndoJsonColumn
 
 COLLECTION = "/projects/{project_id}/records"
 ITEM = COLLECTION + "/{identifier}"
@@ -25,6 +26,8 @@ PREFIX = "/api/x/suite_sample"
 class SampleRecord(ProjectChildMixin, Base):
     __tablename__ = "x_suite_sample_records"
     __table_args__ = project_child_constraints(__tablename__)
+
+    snapshot: Mapped[dict[str, bool]] = mapped_column(JSON, server_default=text("'{}'"))
 
 
 class SampleExtension:
@@ -68,7 +71,7 @@ class SampleExtension:
             rows = await project_children(
                 session, user.id, project_id, SampleRecord, true(), for_update=True
             )
-            return {"id": (await rows.create()).id}
+            return {"id": (await rows.create(snapshot={"created": True})).id}
 
         return [router]
 
@@ -115,5 +118,11 @@ def isolation() -> IsolationContribution:
         },
         route_allow_list={
             ("GET", "/api/x/suite_sample/ping"): "Constant response without owned data."
+        },
+        undo_json_columns={
+            (SampleRecord.__tablename__, "snapshot"): UndoJsonColumn(
+                "snapshot",
+                "Stores only boolean flags copied when the record was created.",
+            )
         },
     )
