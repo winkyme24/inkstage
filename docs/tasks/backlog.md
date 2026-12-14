@@ -112,6 +112,7 @@ Extensions since 2026-12-14; not built in this repository. The model-layer capab
 ## Later
 
 ### Admin console API
+*Not built in this repository since 2026-12-14 (second round); kept as the record of the constraints decided on 2026-12-06.*
 - HTTP endpoints for creating, disabling and re-roling accounts, and for reading the audit log.
 - Every one of them applies the hard rules in `AGENTS.md` rule 4, in particular **target strictly below the actor**.
 - **No endpoint exposes another user's creative content** (decided 2026-12-06). Usage reports show totals and metadata only.
@@ -119,6 +120,7 @@ Extensions since 2026-12-14; not built in this repository. The model-layer capab
 - User groups, if wanted, need their own table and design; nothing refers to groups today.
 
 ### API tokens
+*Not built in this repository since 2026-12-14 (second round).*
 For the "every feature has an API" promise. Add beside the cookie in `get_current_user`.
 
 ### Platform key pool and credits (hosted version)
@@ -133,7 +135,23 @@ An extension, outside this repository, attached through the `Payer` interface. I
 ### Other capabilities
 Image, audio, video, 3D adapters and their units (`image`, `second`).
 
-## Decisions made on 2026-12-14
+## Decisions made on 2026-12-14, second round
+
+By the owner, later the same day, replacing the first round where they differ. Recorded in `docs/design/personal-edition.md`, and only there:
+
+- This repository is the **personal edition**: one person, their own computer, their own keys, no registration, roles or permissions. Accounts for several people and teams belong to the web edition.
+- Earlier wording does not bind, because there are no users. What is written now must be true.
+- The screenplay as merged stays in the personal edition. Advanced screenplay work, storyboard and later media are extensions. Moving the existing screenplay out was considered and not taken.
+- The core stays AGPL.
+
+By the architect: one owner behind one identity interface, with isolation, sessions and the append-only mechanism kept whole; how the app opens without sign-in and what protects it; one migration baseline, once, before the first release; one page about the web edition. Tasks P1–P5 are in section 8 of that document.
+
+Consequences for older entries in this file:
+- "Admin console API" and "API tokens" under "Later" are **not built here**; they belong to the web edition.
+- Under "Follow-ups from code review": the items on managing super admins and on lockout by email no longer apply once P2 and P3 are merged (no email sign-in, no tiers). The throttle on the start password and the rate limit in front of sign-in remain.
+- `AGENTS.md` rules 4 and 5 are rewritten; the tier rules they held move with the account code.
+
+## Decisions made on 2026-12-14, first round
 
 By the owner: Inkstage is open core. The decisions and the two lists are in `docs/design/extension-points.md` sections 1 and 9, and only there. In short: everything merged stays in this repository under the AGPL, and is never locked on the desktop package or a self-hosted server; the manual story ledger will be built here; AI review, automatic checking, learning, translation, media outputs and what a hosted service needs are extensions in a private repository, offered only on the official hosted service.
 

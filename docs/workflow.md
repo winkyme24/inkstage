@@ -4,7 +4,7 @@
 >
 > 2026-12-13 所有者决定：团队协作现在不做；大纲求助的第 6–8 步推迟，先做一个最小的写作工作台并用真实作品试用；剧情分叉暂时用"导出再导入成新项目"；本阶段在"文字变成画面"之前停下，分镜、图像、声音、视频都不开工。协调者据此把本阶段的工作范围定为：做到成品文字，也就是小说和剧本。
 >
-> 2026-12-14 所有者决定：墨台分成公开核心和私有付费扩展两部分，哪些归哪边见 `design/extension-points.md` 第 1 节。扩展的设计、任务和代码都在私有仓库，不写进这里；这里只保留核心一侧的接口。
+> 2026-12-14 所有者决定：这个仓库是墨台的**个人版**（一个人、自己的电脑、自己的密钥，不需要注册和权限）；官方网页版在私有仓库里做，跑同一套核心，另加不放进个人版的功能。个人版有什么、怎么改，见 `design/personal-edition.md`；扩展怎么接到核心上，见 `design/extension-points.md`。扩展的设计、任务和代码都在私有仓库，不写进这里。
 
 Inkstage is built by one human owner and several AI roles. This file says which role does what, so that each session can start from the repository alone, without earlier conversations.
 
@@ -64,7 +64,8 @@ Applied to the work that is planned today:
 | Minimal writing workbench: `scenes`, `scene_versions`, the link from scenes to outline nodes (`story-layer.md` section 11) | scene-workbench design first | **yes** — each task that adds a table |
 | Text outputs: novel, then screenplay | design first (output modules, grouping into chapters and episodes) | first module yes, later ones no |
 | Story-layer ledger kept by hand: `facts`, `scene_refs`, `knowledge_events`, `threads` (`story-layer.md` section 12) | a design for manual entry first | **yes** — each task that adds a table |
-| Admin console API; API tokens | — | **yes** |
+| Clearing the boundary: identity interface, opening without sign-in, removing roles and account management, the page about the web edition, one migration baseline (`personal-edition.md` section 8, tasks P1–P5) | `personal-edition.md` | **yes** for P1, P2, P3 and P5; no for P4 |
+| *Not here* — admin console API, API tokens, accounts for several people: they belong to the web edition | — | — |
 | *Postponed (owner, 2026-12-13)* — design step 6: `guide` | prompt and the genre decision lists | no |
 | *Postponed* — design step 7, the core's part: router `avoid`. Cut when the first extension needs it | — | **yes** — routing |
 | *Postponed* — design step 8, the core's part: `web_search` on a request, the `search` usage unit, citations | — | **yes** — model layer, new usage unit |
@@ -123,6 +124,6 @@ The owner's goal for this phase is to stop before text becomes pictures. From th
 
 Alongside 3 and 4, needing no code: the owner runs the extraction experiment (`story-layer.md` section 8) on real scenes.
 
-After the phase, the owner's order of 2026-12-14: extension points step 1 (tasks E1–E3), so that the first extension can be built in the private repository; then, in this repository, what that extension and the hosted service need from the core (router `avoid`, later `Payer`). Core work with no fixed place in that order, set by the owner and the architect from what the trials show: the story ledger kept by hand, and `guide`. The admin console API and API tokens come before the server is opened to other users, whenever that is. Organisations wait for a design in this repository.
+After the phase, the owner's order of 2026-12-14: clear the boundary, then move code, then build new things. In this repository that is: extension points step 1 (tasks E1–E3); then tasks P1–P5 of `personal-edition.md` section 8, which give the personal edition one owner and no sign-in and take roles and account management out; then what the web edition needs from the core (`Payer`, the router's `avoid`). New work for the personal edition, in an order set by the owner and the architect from what the trials show: the story ledger kept by hand, and `guide`. Organisations wait for a design in this repository.
 
 An alternative plot line is handled, for now, by exporting the project and importing it as a new one.
