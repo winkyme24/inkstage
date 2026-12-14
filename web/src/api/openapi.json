@@ -11576,6 +11576,18 @@
     "/api/local/session": {
       "delete": {
         "operationId": "close_session_api_local_session_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lock",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Lock",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -11586,6 +11598,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Close Session"

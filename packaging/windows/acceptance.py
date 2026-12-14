@@ -883,6 +883,7 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
                 connection.executescript(
                     "ALTER TABLE sessions DROP COLUMN key_hash;"
                     "ALTER TABLE users DROP COLUMN local_installation_id;"
+                    "ALTER TABLE users DROP COLUMN local_show_adopted_password;"
                     "ALTER TABLE users DROP COLUMN local_network_enabled;"
                     "ALTER TABLE users DROP COLUMN local_onboarded;"
                 )

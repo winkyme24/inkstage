@@ -15,7 +15,7 @@ import {
 import { createApi } from "../api/client";
 import { ApiError } from "../api/errors";
 import type { components } from "../api/schema";
-import { saveSessionKey } from "../api/session-key";
+import { saveSessionKey, SESSION_KEY_HEADER } from "../api/session-key";
 import { Dialog } from "../shared/Dialog";
 import { getDraftStore } from "../shared/draft-store";
 import type { Draft } from "../shared/draft-store";
@@ -47,6 +47,22 @@ import styles from "./App.module.css";
 
 const projectsPath = "/projects";
 const publicPaths = new Set(["/login", "/password", "/setup", "/"]);
+
+async function keepSession(language: i18n, key: string) {
+  if (saveSessionKey(key)) return true;
+  const cleanup = createApi(language, () => {});
+  try {
+    // The issued key is still in memory even though storage rejected it.
+    await cleanup.DELETE("/api/local/session", {
+      params: { query: { lock: false } },
+      headers: { [SESSION_KEY_HEADER]: key },
+      keepalive: true,
+    });
+  } catch (failure) {
+    if (!(failure instanceof ApiError)) throw failure;
+  }
+  return false;
+}
 
 function routePath(pathname: string) {
   return pathname.replace(/\/+$/u, "") || "/";
@@ -336,7 +352,39 @@ function Shell({
         if (signal.aborted) return;
         setMeta(metadata);
         const probe = createApi(language, () => {});
-        let account = await probe.GET("/api/current-user", { signal }).then(
+        const token = setupToken.current;
+        if (token) {
+          if (exchange.current?.token !== token) {
+            exchange.current = {
+              token,
+              result: probe
+                .POST("/api/local/session", { body: { token } })
+                .then(
+                  ({ data }) => data,
+                  (failure: unknown) => {
+                    if (
+                      failure instanceof ApiError &&
+                      failure.code === "auth.local_token_invalid"
+                    )
+                      return undefined;
+                    throw failure;
+                  },
+                ),
+            };
+          }
+          const handoff = await exchange.current.result;
+          if (signal.aborted) return;
+          if (handoff?.challenge) {
+            setChallenge(handoff.challenge);
+            setShowAdoptedPassword(Boolean(handoff.show_adopted_password));
+          }
+          if (handoff?.session_key) {
+            const stored = await keepSession(language, handoff.session_key);
+            if (signal.aborted) return;
+            setStorageUnavailable(!stored);
+          }
+        }
+        const account = await probe.GET("/api/current-user", { signal }).then(
           ({ data }) => data,
           (failure: unknown) => {
             if (
@@ -347,29 +395,6 @@ function Shell({
             throw failure;
           },
         );
-        if (signal.aborted) return;
-        const token = setupToken.current;
-        if (!account && token) {
-          if (exchange.current?.token !== token) {
-            exchange.current = {
-              token,
-              result: probe
-                .POST("/api/local/session", { body: { token } })
-                .then(({ data }) => data),
-            };
-          }
-          const handoff = await exchange.current.result;
-          if (signal.aborted) return;
-          if (handoff?.challenge) {
-            setChallenge(handoff.challenge);
-            setShowAdoptedPassword(Boolean(handoff.show_adopted_password));
-          }
-          if (handoff?.session_key) {
-            if (saveSessionKey(handoff.session_key))
-              account = (await probe.GET("/api/current-user", { signal })).data;
-            else setStorageUnavailable(true);
-          }
-        }
         if (signal.aborted) return;
         if (!account) {
           if (identity.current) changeSession(null);
@@ -431,8 +456,9 @@ function Shell({
         body: { password, challenge },
       });
       if (data?.session_key) {
-        if (saveSessionKey(data.session_key)) setAttempt((value) => value + 1);
-        else setStorageUnavailable(true);
+        const stored = await keepSession(language, data.session_key);
+        setStorageUnavailable(!stored);
+        if (stored) setAttempt((value) => value + 1);
       }
       setChallenge(undefined);
       setShowAdoptedPassword(false);

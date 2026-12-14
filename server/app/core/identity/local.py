@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import timedelta
 from hmac import compare_digest
+from ipaddress import IPv6Address, ip_address
 from secrets import token_urlsafe
 from time import monotonic
 from typing import Annotated
@@ -23,12 +24,14 @@ from app.core.security import LoginThrottle, Passwords, token_digest
 from app.core.user_text import reject_controls
 from app.db.base import utc_now
 from app.db.models.accounts import LoginSession, Status, User
-from app.db.session import WriteSession, WriteSessions
+from app.db.session import SessionDependency, WriteSession, WriteSessions, write_session
 
 SESSION_KEY_HEADER = "X-Inkstage-Session-Key"
-_HANDOFF_TTL = 120
+_HANDOFF_TTL = 30
+_PASSWORD_STEP_TTL = 120
 _MAX_HANDOFFS = 16
 _PASSWORD_SCOPE = "start-password"
+_NETWORK_PASSWORD_CEILING = 100
 router = APIRouter(prefix="/api/local")
 
 
@@ -53,6 +56,7 @@ class LocalOwner:
         self.cookie_name: str | None = None
         self.hidden_accounts = 0
         self.handoffs: list[Handoff] = []
+        self.network_throttle = LoginThrottle(_NETWORK_PASSWORD_CEILING)
 
     async def initialize(self, writer: WriteSessions) -> None:
         if self.settings.local_network and not self.settings.public_url:
@@ -86,7 +90,7 @@ class LocalOwner:
         lifetime = (
             timedelta(days=self.settings.session_ttl_days).total_seconds()
             if locked
-            else _HANDOFF_TTL
+            else (_PASSWORD_STEP_TTL if password_step else _HANDOFF_TTL)
         )
         token = token_urlsafe(32)
         self.handoffs.append(
@@ -315,53 +319,101 @@ def _start_session(
 
 @router.post("/session")
 async def exchange(
-    request: Request, response: Response, data: ExchangeInput, session: WriteSession
+    request: Request,
+    response: Response,
+    data: ExchangeInput,
+    session: SessionDependency,
 ) -> SessionOutput:
     identity: LocalOwner = request.app.state.identity
-    owner = await _locked_owner(identity, session)
     if identity.settings.local_network:
         raise AppError("auth.local_token_invalid", 401)
     handoff = identity.find_handoff(data.token, password_step=False)
-    identity.handoffs.remove(handoff)
-    if owner.password_hash:
-        response.headers["Cache-Control"] = "no-store"
-        return SessionOutput(
-            challenge=identity.issue_handoff(password_step=True),
-            show_adopted_password=owner.local_show_adopted_password,
-        )
-    return _start_session(identity, session, owner, response)
+    response.headers["Cache-Control"] = "no-store"
+    if getattr(request.state, "login_session_id", None) is not None:
+        identity.handoffs.remove(handoff)
+        return SessionOutput()
+    await session.commit()
+    async with write_session(request) as writer:
+        owner = await _locked_owner(identity, writer)
+        handoff = identity.find_handoff(data.token, password_step=False)
+        identity.handoffs.remove(handoff)
+        if owner.password_hash:
+            return SessionOutput(
+                challenge=identity.issue_handoff(password_step=True),
+                show_adopted_password=owner.local_show_adopted_password,
+            )
+        return _start_session(identity, writer, owner, response)
+
+
+def _source_address(request: Request) -> str:
+    try:
+        address = ip_address(request.client.host if request.client else "")
+    except ValueError:
+        return "unknown"
+    if isinstance(address, IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return str(address)
+
+
+def _throttled(throttle: LoginThrottle, key: str) -> AppError:
+    return AppError(
+        "auth.local_password_throttled",
+        429,
+        headers={"Retry-After": str(throttle.retry_after(key))},
+    )
 
 
 async def _verify_password(request: Request, password_hash: str, password: str) -> None:
+    identity: LocalOwner = request.app.state.identity
     throttle: LoginThrottle = request.app.state.login_throttle
     passwords: Passwords = request.app.state.passwords
-    reservation = await throttle.reserve(_PASSWORD_SCOPE)
+    key = (
+        _source_address(request) if identity.settings.local_network else _PASSWORD_SCOPE
+    )
+    reservation = await throttle.reserve(key)
     if reservation is None:
-        raise AppError("auth.local_password_throttled", 429)
+        raise _throttled(throttle, key)
+    global_throttle = identity.network_throttle
+    global_reservation = None
+    if identity.settings.local_network:
+        global_reservation = await global_throttle.reserve(_PASSWORD_SCOPE)
+        if global_reservation is None:
+            error = _throttled(global_throttle, _PASSWORD_SCOPE)
+            await throttle.release(key, reservation)
+            raise error
     if (
         not await passwords.verify(password_hash or passwords.dummy_hash, password)
         or not password_hash
     ):
         raise AppError("auth.local_password_incorrect", 401)
-    await throttle.clear(_PASSWORD_SCOPE, reservation)
+    await throttle.clear(key, reservation)
+    if global_reservation is not None:
+        await global_throttle.release(_PASSWORD_SCOPE, global_reservation)
 
 
 @router.post("/session/password")
 async def unlock(
-    request: Request, response: Response, data: UnlockInput, session: WriteSession
+    request: Request, response: Response, data: UnlockInput, session: SessionDependency
 ) -> SessionOutput:
     identity: LocalOwner = request.app.state.identity
-    owner = await _locked_owner(identity, session)
-    handoff = None
     if not identity.settings.local_network:
-        handoff = identity.find_handoff(data.challenge or "", password_step=True)
-    await _verify_password(
-        request, owner.password_hash, data.password.get_secret_value()
+        identity.find_handoff(data.challenge or "", password_step=True)
+    password_hash = await session.scalar(
+        select(User.password_hash).where(User.id == identity.owner_id)
     )
-    if handoff is not None:
-        identity.handoffs.remove(handoff)
-    owner.local_show_adopted_password = False
-    return _start_session(identity, session, owner, response)
+    await session.commit()
+    await _verify_password(
+        request, password_hash or "", data.password.get_secret_value()
+    )
+    async with write_session(request) as writer:
+        owner = await _locked_owner(identity, writer)
+        if owner.password_hash != password_hash:
+            raise AppError("auth.local_password_incorrect", 401)
+        if not identity.settings.local_network:
+            handoff = identity.find_handoff(data.challenge or "", password_step=True)
+            identity.handoffs.remove(handoff)
+        owner.local_show_adopted_password = False
+        return _start_session(identity, writer, owner, response)
 
 
 def _settings(user: User) -> LocalSettings:
@@ -413,12 +465,16 @@ async def complete_setup(
 
 @router.delete("/session")
 async def close_session(
-    request: Request, response: Response, user: CurrentUser, session: WriteSession
+    request: Request,
+    response: Response,
+    user: CurrentUser,
+    session: WriteSession,
+    lock: bool = True,
 ) -> LockOutput:
     identity: LocalOwner = request.app.state.identity
     assert identity.cookie_name is not None
     owner = await _locked_owner(identity, session)
-    if not owner.password_hash:
+    if lock and not owner.password_hash:
         raise AppError("auth.local_password_required", 422)
     session_id = await _active_session(request, session)
     await session.execute(
@@ -437,7 +493,7 @@ async def close_session(
     return LockOutput(
         challenge=(
             None
-            if identity.settings.local_network
+            if not lock or identity.settings.local_network
             else identity.issue_handoff(password_step=True, locked=True)
         )
     )
@@ -445,37 +501,41 @@ async def close_session(
 
 @router.put("/password")
 async def change_password(
-    request: Request, data: PasswordChange, user: CurrentUser, session: WriteSession
+    request: Request,
+    data: PasswordChange,
+    user: CurrentUser,
+    session: SessionDependency,
 ) -> LocalSettings:
     identity: LocalOwner = request.app.state.identity
-    owner = await _locked_owner(identity, session)
-    session_id = await _active_session(request, session)
-    if owner.password_hash:
+    old_hash = user.password_hash
+    forced = user.must_change_password
+    await session.commit()
+    if old_hash:
         current = (
             data.current_password.get_secret_value() if data.current_password else ""
         )
-        await _verify_password(request, owner.password_hash, current)
+        await _verify_password(request, old_hash, current)
     if data.new_password is None:
-        if identity.settings.local_network or owner.must_change_password:
+        if identity.settings.local_network or forced:
             raise AppError("auth.local_password_required", 422)
-        if not owner.password_hash:
-            return _settings(owner)
         action = "local.password_removed"
         password_hash = ""
     else:
         password = data.new_password.get_secret_value()
-        if owner.must_change_password and await request.app.state.passwords.verify(
-            owner.password_hash, password
-        ):
+        if forced and await request.app.state.passwords.verify(old_hash, password):
             raise AppError("auth.local_password_reuse", 422)
-        action = (
-            "local.password_changed" if owner.password_hash else "local.password_set"
-        )
+        action = "local.password_changed" if old_hash else "local.password_set"
         password_hash = await request.app.state.passwords.hash(password)
-    await save_password(
-        session, owner, password_hash, action, keep_session_id=session_id
-    )
-    identity.handoffs.clear()
+    async with write_session(request) as writer:
+        owner = await _locked_owner(identity, writer)
+        session_id = await _active_session(request, writer)
+        if owner.password_hash != old_hash or owner.must_change_password != forced:
+            raise AppError("auth.local_password_incorrect", 401)
+        if old_hash or password_hash:
+            await save_password(
+                writer, owner, password_hash, action, keep_session_id=session_id
+            )
+            identity.handoffs.clear()
     return _settings(owner)
 
 

@@ -99,11 +99,11 @@ launcher reports how many other accounts are still in the database.
 
 | Endpoint | Input and behavior |
 | --- | --- |
-| `POST /api/local/session` | Exchanges a launcher token for an installation cookie and a session key, or a password challenge |
+| `POST /api/local/session` | Redeems a launcher token within 30 seconds. An already authenticated browser keeps its current session. Otherwise the exchange yields a cookie and key or a password challenge |
 | `POST /api/local/session/password` | Checks the start password and completes the local challenge. A network listener uses the password alone |
 | `GET /api/current-user` | Reports the current user, language and first-run state |
 | `PUT /api/local/password` | Sets, changes or removes the start password and ends other sessions |
-| `DELETE /api/local/session` | Locks Inkstage when a start password is set and gives the browser a password challenge on loopback |
+| `DELETE /api/local/session` | Locks Inkstage when a start password is set and gives the browser a password challenge on loopback. The browser uses `?lock=false` to discard a session it could not store, without creating a challenge |
 
 The HttpOnly cookie uses SameSite=Strict and includes an installation identifier.
 Send its accompanying key as `X-Inkstage-Session-Key`. The server stores digests
@@ -117,6 +117,14 @@ password attempts at the proxy. The app derives the write Origin allowlist and
 Secure cookie setting from the public URL. GET, HEAD and OPTIONS are read-only.
 Cross-site API requests and WebSockets are refused. Loopback page aliases redirect
 to the canonical origin when the launcher uses a loopback URL.
+
+Network password attempts use a limit per source IP and a global ceiling of 100
+attempts in the same 15-minute window. A limit returns HTTP 429 with `Retry-After`
+in seconds. Without trusted proxy headers, clients reaching Inkstage through the
+same proxy share its IP limit. The launcher honors forwarded headers only when
+`proxy = true` in `launch.toml`, and only from a loopback peer. Configure that
+proxy to replace client-supplied forwarded headers. For a separately managed
+ASGI server, disable proxy headers unless you explicitly configure trusted peers.
 
 Project and scene browser downloads use a keyed POST to
 `/api/projects/{project_id}/export/ticket` followed by a GET with the ticket

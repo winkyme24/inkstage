@@ -226,6 +226,15 @@ it("exchanges the handoff once, chooses a language, skips the key and opens the 
 
 it("returns to the shortcut page when browser storage is unavailable", async () => {
   const exchange = firstRunExchange();
+  const discard = vi.fn(({ request }: { request: Request }) => {
+    expect(new URL(request.url).searchParams.get("lock")).toBe("false");
+    expect(request.headers.get("X-Inkstage-Session-Key")).toBe(
+      "test-browser-session-key",
+    );
+    return HttpResponse.json({ challenge: null });
+  });
+  server.use(http.delete(url("/api/local/session"), discard));
+  localStorage.setItem("inkstage:session-key", "stale-key");
   const storage = vi
     .spyOn(Storage.prototype, "setItem")
     .mockImplementation(() => {
@@ -240,6 +249,7 @@ it("returns to the shortcut page when browser storage is unavailable", async () 
       name: "Open Inkstage from its shortcut",
     });
     expect(exchange).toHaveBeenCalledOnce();
+    expect(discard).toHaveBeenCalledOnce();
     expect(
       screen.queryByLabelText("Interface language"),
     ).not.toBeInTheDocument();

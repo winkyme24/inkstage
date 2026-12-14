@@ -157,6 +157,15 @@ async function reopen(user = account) {
 }
 
 describe("shell session and route guards", () => {
+  it("redeems a new shortcut token while keeping an open session", async () => {
+    mockSignedIn();
+    const redeem = vi.fn(() => HttpResponse.json({}));
+    server.use(http.post(url("/api/local/session"), redeem));
+    await renderWithProviders({ setupToken: { current: "invented-handoff" } });
+    await screen.findByRole("heading", { name: "Projects" });
+    expect(redeem).toHaveBeenCalledOnce();
+  });
+
   it.each([true, false])(
     "shows the previous-password notice only for an adopted owner (%s)",
     async (adopted) => {
@@ -172,8 +181,7 @@ describe("shell session and route guards", () => {
         setupToken: { current: "invented-handoff" },
       });
       await screen.findByRole("heading", {
-        name: "Open Inkstage",
-        exact: true,
+        name: /^Open Inkstage$/u,
       });
       expect(
         Boolean(

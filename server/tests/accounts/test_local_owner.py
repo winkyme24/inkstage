@@ -6,13 +6,14 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient, Cookies
 from pydantic import HttpUrl
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.config import Settings
 from app.core.identity import local
 from app.core.permissions import Role
 from app.db.models import AuditLog, LoginSession, User
+from app.db.models.accounts import Status
 from app.db.session import make_session_factory, make_write_session_factory
 from app.main import create_app
 from tests.conftest import migrate
@@ -110,10 +111,29 @@ async def test_origin_replay_expiry_and_instance_binding(
         await client.post("/api/local/session", json={"token": token})
     ).status_code == 401
     expired = identity.issue_handoff()
-    now += 121
+    now += 31
     assert (
         await client.post("/api/local/session", json={"token": expired})
     ).status_code == 401
+
+
+async def test_redeem_while_open_and_discard_an_unstored_session(
+    client: AsyncClient, app: FastAPI, engine: AsyncEngine
+) -> None:
+    await exchange(client, app)
+    token = app.state.identity.issue_handoff()
+    reopened = await client.post("/api/local/session", json={"token": token})
+    assert reopened.status_code == 200
+    assert reopened.json()["session_key"] is None
+    assert "set-cookie" not in reopened.headers
+    assert (await client.get("/api/current-user")).status_code == 200
+    assert (
+        await client.post("/api/local/session", json={"token": token})
+    ).status_code == 401
+    discarded = await client.delete("/api/local/session", params={"lock": False})
+    assert discarded.status_code == 200 and discarded.json()["challenge"] is None
+    async with make_session_factory(engine)() as session:
+        assert await session.scalar(select(func.count(LoginSession.id))) == 0
 
 
 async def test_lock_retires_the_session_and_allows_password_unlock(
@@ -169,15 +189,24 @@ async def test_lock_retires_the_session_and_allows_password_unlock(
     assert (await client.get("/api/current-user")).status_code == 200
 
 
-@pytest.mark.parametrize("many, pending", [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize(
+    "many, pending, status",
+    [
+        (False, False, Status.ACTIVE),
+        (True, False, Status.ACTIVE),
+        (True, True, Status.ACTIVE),
+        (False, False, Status.DISABLED),
+    ],
+)
 async def test_existing_administrator_becomes_owner(
     many: bool,
     pending: bool,
+    status: Status,
     app: FastAPI,
     account_factory: AccountFactory,
     engine: AsyncEngine,
 ) -> None:
-    owner = await account_factory(Role.ADMIN, must_change=pending)
+    owner = await account_factory(Role.ADMIN, must_change=pending, status=status)
     if many:
         await account_factory()
     async with app.router.lifespan_context(app):
@@ -208,7 +237,9 @@ async def test_existing_administrator_becomes_owner(
             assert UUID(profile["id"]) == owner.id
             assert profile["password_change_required"] == pending
             later = await browser.post(
-                "/api/local/session", json={"token": identity.issue_handoff()}
+                "/api/local/session",
+                json={"token": identity.issue_handoff()},
+                headers={KEY: ""},
             )
             assert later.json()["show_adopted_password"] is False
             response = await browser.get("/api/projects")
@@ -256,6 +287,7 @@ async def test_password_actions_revoke_other_sessions_and_audit(
             json={"challenge": challenge, "password": SAMPLE_PASSWORD},
         )
         assert limited.status_code == 429
+        assert int(limited.headers["retry-after"]) > 0
         app.state.login_throttle.attempts.clear()
         removed = await client.put(
             "/api/local/password", json={"current_password": SAMPLE_PASSWORD}
@@ -319,6 +351,76 @@ async def test_password_protects_network_listener_and_start_is_audited(
     async with make_session_factory(engine)() as session:
         entries = (await session.scalars(select(AuditLog))).all()
         assert [entry.action for entry in entries] == ["local.network_enabled"]
+
+
+async def test_network_throttles_each_address_before_the_global_ceiling(
+    settings: Settings, account_factory: AccountFactory
+) -> None:
+    await account_factory(Role.ADMIN)
+    origin = "https://inkstage.example"
+    settings.local_network = True
+    settings.public_url = HttpUrl(origin)
+    settings.allowed_origins = (origin,)
+    app = create_app(settings, extensions=())
+    app.state.identity.network_throttle.maximum = 6
+
+    async def attempt(address: str, password: str, **headers: str):
+        async with AsyncClient(
+            transport=ASGITransport(app=app, client=(address, 10101)),
+            base_url=origin,
+            headers={"Origin": origin, **headers},
+        ) as client:
+            return await client.post(
+                "/api/local/session/password", json={"password": password}
+            )
+
+    async with app.router.lifespan_context(app):
+        for _ in range(5):
+            assert (await attempt("192.0.2.10", "wrong")).status_code == 401
+        limited = await attempt(
+            "192.0.2.10", SAMPLE_PASSWORD, **{"X-Forwarded-For": "192.0.2.90"}
+        )
+        assert limited.status_code == 429 and int(limited.headers["retry-after"]) > 0
+        assert (await attempt("192.0.2.11", SAMPLE_PASSWORD)).status_code == 200
+        assert (await attempt("192.0.2.11", "wrong")).status_code == 401
+        global_limit = await attempt("192.0.2.12", SAMPLE_PASSWORD)
+        assert (
+            global_limit.status_code == 429
+            and int(global_limit.headers["retry-after"]) > 0
+        )
+
+
+async def test_unlock_rechecks_the_password_hash_after_verification(
+    client: AsyncClient,
+    app: FastAPI,
+    engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await exchange(client, app)
+    assert (
+        await client.put("/api/local/password", json={"new_password": SAMPLE_PASSWORD})
+    ).status_code == 200
+    challenge = (await client.delete("/api/local/session")).json()["challenge"]
+    passwords = app.state.passwords
+    verify = passwords.verify
+    changed = await passwords.hash("invented-replacement-password")
+
+    async def verify_then_change(password_hash: str, password: str) -> bool:
+        matched = await verify(password_hash, password)
+        async with make_write_session_factory(engine).begin() as session:
+            await session.execute(update(User).values(password_hash=changed))
+        return bool(matched)
+
+    monkeypatch.setattr(passwords, "verify", verify_then_change)
+    refused = await client.post(
+        "/api/local/session/password",
+        json={
+            "password": SAMPLE_PASSWORD,
+            "challenge": challenge,
+        },
+    )
+    assert refused.status_code == 401
+    assert "set-cookie" not in refused.headers
 
 
 async def test_concurrent_owner_creation_and_distinct_installation_cookies(

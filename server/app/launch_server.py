@@ -343,6 +343,7 @@ async def _serve(
             log_config=None,
             log_level="critical",
             proxy_headers=config.proxy,
+            forwarded_allow_ips="127.0.0.1,::1" if config.proxy else "",
             timeout_graceful_shutdown=2,
         )
     )

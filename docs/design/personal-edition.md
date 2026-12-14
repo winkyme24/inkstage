@@ -74,7 +74,7 @@ A local web server with no sign-in is reachable by more than its user. The desig
 | A page served from **another port of this machine** | the browser treats it as the same site, so `SameSite` does not hold it back and the fetch-metadata check does not see it as foreign | changes: the `Origin` check compares scheme, host **and port**. Reads: no CORS headers, and the session key below, which such a page cannot obtain |
 | A service on another port of this machine that the owner's browser visits | cookies are not separated by port: the browser sends it Inkstage's cookie | the cookie alone opens nothing: every `/api` request must also carry the **session key**, which the browser keeps per origin, port included, and never sends on its own (2.3) |
 | A web page using DNS rebinding | makes its own name resolve to `127.0.0.1` | the `Host` header must be one of the server's own names |
-| Another program or another OS user on the machine | calls the API directly | no session without the token, which stays in memory. Reopening uses a challenge authenticated with a separate key in the launcher's private lock file |
+| Another program or another OS user on the machine | calls the API directly, or reads the browser command line on a system that exposes it | the one-use launch token expires in 30 seconds and the browser redeems it even if a session is already open. Reopening uses a challenge authenticated with the launcher’s private lock-file key. Set a start password on a shared machine because a process that sees the token may redeem it before the browser does |
 | Someone else sitting at the computer | opens the app | optional start password (2.4) |
 
 Not defended, and said so in the guide: a program already running as the owner's own OS account. It can read the data folder directly.
@@ -106,7 +106,7 @@ Every request, token or not:
 
 ### 2.5 A database that already has an account
 
-Only development databases exist. For them: the existing `admin` becomes the owner; its password becomes the start password and can be removed in settings; a forced password change still pending is honoured. On the first unlock from the shortcut, Inkstage explains that the old sign-in password is now the start password. If the database holds other accounts, the personal edition opens the owner's data only, leaves the others' rows untouched, and says at start how many accounts it is not showing. No data is deleted or reassigned.
+Only development databases exist. For them: the existing `admin` becomes the owner, even if that account was disabled. Its password becomes the start password and can be removed in settings. A forced password change still pending is honoured. On the first unlock from the shortcut, Inkstage explains that the old sign-in password is now the start password. If the database holds other accounts, the personal edition opens the owner's data only, leaves the others' rows untouched, and says at start how many accounts it is not showing. No data is deleted or reassigned.
 
 ### 2.6 What changes in the first run
 

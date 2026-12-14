@@ -43,7 +43,11 @@ function createApiClient<Paths extends object>(
     onRequest({ request }) {
       request.headers.set("Accept-Language", language.language);
       const key = sessionKey();
-      if (key && new URL(request.url).origin === window.location.origin)
+      if (
+        key &&
+        !request.headers.has(SESSION_KEY_HEADER) &&
+        new URL(request.url).origin === window.location.origin
+      )
         request.headers.set(SESSION_KEY_HEADER, key);
       return sessionSignal
         ? new Request(request, {

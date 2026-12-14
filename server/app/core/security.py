@@ -4,6 +4,7 @@ import secrets
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from math import ceil
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -82,3 +83,12 @@ class LoginThrottle:
             # A slow success must not clear a newer window for this email.
             if self.attempts.get(email) is reservation:
                 del self.attempts[email]
+
+    async def release(self, key: str, reservation: AttemptWindow) -> None:
+        async with reservation.lock:
+            reservation.count -= 1
+            if not reservation.count and self.attempts.get(key) is reservation:
+                del self.attempts[key]
+
+    def retry_after(self, key: str) -> int:
+        return max(1, ceil(self.attempts[key].expires_at - self.clock()))

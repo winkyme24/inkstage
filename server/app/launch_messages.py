@@ -194,11 +194,11 @@ MESSAGES = {
         ),
         "restore_ok": "The replacement is in place. The previous files are in {path}.",
         "restore_password_before": (
-            "Restoring a copy also restores its passwords. "
+            "Restoring a copy also brings back the start password from that day. "
             "If you no longer know the start password, use {reset} after restoring."
         ),
         "restore_password_after": (
-            "The passwords from the copy are active. "
+            "The start password from the day of the backup is active again. "
             "Use {reset} if you need a new start password."
         ),
         "password": "New start password: ",
