@@ -1,40 +1,32 @@
 # Extension points — design
 
-> 中文摘要：墨台分成两部分。**这个仓库（AGPL）是公开核心**：一个不依赖任何扩展就完整可用的写作工具，已经合并进来的功能永远以 AGPL 开放，在桌面版和自己部署的版本上永远不上锁。另有一批不公开的模块放在私有仓库里，作为"扩展"装到核心上，只在官方托管的网页版提供；桌面版和自己部署的开源版不含这些模块。
+> 中文摘要：墨台分成两部分。**这个仓库（AGPL）是个人版**：一个人在自己的电脑上，用自己的模型密钥，把小说从想法写到成书；它有什么、怎么不用登录就能打开、多账号怎么拿出去，都写在 [`personal-edition.md`](personal-edition.md)。**官方网页版**在私有仓库里做，跑的是同一套核心，再加上不放进个人版的功能，作为"扩展"装到核心上。
 >
-> 2026-12-14 所有者重新划了线。**留在核心的**：已经在这里的全部功能（大纲和求助工具、点子、卡片、场次、AI 写作和修改、成书、剧本、稿件导入、导出、自备密钥、用量记录），以及以后要做的**手动故事账本**（作者自己记伏笔、谁知道什么）。**放到扩展的**：AI 自动查漏洞、多位 AI 审稿、AI 剧组演戏、学习文风与偏好、作品翻译、分镜、图像、漫画、有声、视频，以及托管服务才需要的东西（平台点数、会员与付款、团队、运营后台）。划线的原则：作者亲手做的事，和现有工具同类的单次求助，属于核心；AI 成组地、自动地替作者去查、去审、去演、去学、去译、去做成画面和声音，属于扩展。
+> 归扩展的：多人账号与团队、多位 AI 审稿、AI 自动查漏洞、AI 剧组、学习文风与偏好、作品翻译、进阶剧本改编、分镜、图像、漫画、有声、视频，以及网页版自己的收费和运营。留在个人版的：已经在这里的写作功能（含逐场剧本改编与导出、大纲推演检查），以及以后要做的手动故事账本和引导。
 >
-> 本文只规定核心一侧的接口和边界：扩展怎么被加载，后端能接在哪里，前端页面怎么接进来，必须遵守哪些规则，核心和扩展的版本怎么对应。扩展自己的产品设计（怎么试用、怎么解锁、怎么收费）不在这个仓库里。核心永远不依赖扩展。
->
-> 这一版和 2026-12-11 的版本相比，改掉了两句不再成立的话："写故事所需的一切都在这里"和"提示词全部留在核心"。保留并且写得更准确的承诺只有两条，见第 1 节。
+> 本文只规定核心一侧的接口和边界：扩展怎么被加载，后端能接在哪里，前端页面怎么接进来，必须遵守哪些规则，核心和扩展的版本怎么对应。网页版怎么收费不在这个仓库里。核心永远不依赖扩展。
 
-Status: **revised on 2026-12-14** after the owner's decision of that day; it replaces the version approved on 2026-12-11. Author: architect. Step 1 of section 8 is cut into tasks in section 14.
+Status: **revised on 2026-12-14**, and amended the same day by [`personal-edition.md`](personal-edition.md) after the owner redrew the line a second time. Where the two differ, that document decides; the sections it changes are marked. Author: architect. Step 1 of section 8 is cut into tasks in section 14.
 
 ## 1. Two parts
 
 | | Where | Licence | Runs on |
 | --- | --- | --- | --- |
-| **Core** — a complete writing tool for one author with their own model keys | this repository | AGPL-3.0 | the desktop package, a self-hosted server, the official hosted service |
-| **Extensions** — work the AI does as a crew or automatically, media production, and what running a service for many people needs | a separate private repository | not open | the official hosted service only |
+| **Core** — the personal edition: one author, their own computer, their own model keys | this repository | AGPL-3.0 | the desktop package, a server the author runs for themselves, and underneath the official web edition |
+| **Extensions** — accounts for many people, work the AI does as a crew or automatically, media production, and what running a service needs | a separate private repository | not open | the official web edition only |
 
-**The rule that decides where a thing goes.** What the author does by hand, and single-question help in the tool families the core already has, is core. Work that the AI does as a crew or automatically (checking, reviewing, performing, learning, translating, producing pictures and sound) is an extension, and so is anything that exists only because a service is run for many people.
+**What the personal edition has** is the list in `personal-edition.md` section 1, and only there.
 
-**Core today** (merged, and listed in the README): outline and its help tools, idea pool, cards, scenes with drafts and versions, model-assisted writing and revising, the novel and screenplay outputs, manuscript import, project export and import, own-key credentials, routing, usage metering, accounts and roles, the audit log, and all isolation and credential-protection code.
+**The rule that decides where new work goes.** What one author does by hand, and single-question help in the tool families the core already has, is core. Work that the AI does as a crew or automatically (checking, reviewing, performing, learning, translating, producing pictures and sound), anything about more than one person, and anything that exists only because a service is run, is an extension.
 
-**Core, planned:** the story ledger kept by hand (facts, who knows what, threads, and the lists computed from them); the `guide` tool; the admin console API and API tokens for a self-hosted server; the model layer for every capability, because only `app/ai/` may call a provider (`AGENTS.md` rule 2).
+**What is true of this repository, and the README may say:**
 
-**Extensions:** automatic checking of the text against the ledger and cards; review of written text by several AI reviewers; the AI crew that acts a scene out; learning the author's style and preferences; translation of a work; storyboard, image, comic, audio and video outputs and the visual and voice consistency they need; a platform key pool with prepaid credits; membership and payment; organisations and teams; the operator's console for a hosted service.
+1. With no extension installed it takes an author from an idea to an exported book, on their own machine, with their own keys. Nothing in it is a stub that only an extension fills in. It mentions the web edition on one page and nowhere else (`personal-edition.md` section 6).
+2. What is in this repository is AGPL and is not locked: no core route, screen or tool checks a feature state, a plan or a balance (section 5).
 
-Section 1.1 gives the side and the reason for each piece of postponed work.
+Nothing is said here about what the web edition charges for. Plans are plans; a piece of work may be placed on either side until it is merged, and code that a task moves out stays in this repository's history under its licence.
 
-**Two promises the core keeps, and the README states:**
-
-1. **With no extension installed the core is a complete, usable writing tool.** Nothing in it is a stub that only an extension fills in, and no core screen advertises an extension.
-2. **Everything merged into this repository stays AGPL, and on the desktop package and on a self-hosted server it is never locked behind a payment.** The technical rule that keeps this true: no core route, screen or tool checks a feature state (section 5).
-
-What the core does not promise: that everything useful for writing a story will be built here; and anything about how the official hosted service offers the features of this repository, which is that service's own decision and is not made in this document. The lists of planned work above are plans; promise 2 attaches to a feature when it is merged. A piece of work can move from the extension list to the core later. Nothing moves the other way once merged.
-
-**Licence.** The core stays AGPL-3.0. The owner is, today, the only copyright holder of the core, which is what lets the hosted service run the core together with modules that are not open. That reading, the hosted service's terms, and the contributor agreement must be confirmed by a lawyer before the hosted service opens and before the first outside contribution is merged (`docs/tasks/backlog.md`, "Contributor agreement"). Nothing in this document is legal advice.
+**Licence.** `personal-edition.md` section 7.
 
 ### 1.1 Where postponed and unbuilt work goes
 
@@ -54,6 +46,10 @@ What the core does not promise: that everything useful for writing a story will 
 | Learning style and preference notes from the author's edits | extension | Owner's decision |
 | Translation of a work; storyboard, image, comic, audio, video | extension | Owner's decision |
 | Organisations and teams | extension, on a design in this repository | Section 6 |
+| Accounts for several people: registration, email sign-in, roles and permissions, account management, audit queries | extension | `personal-edition.md` section 3. The core keeps one owner and asks only who the current user is |
+| Admin console API, API tokens | extension | They are account management; not built here |
+| Screenplay as merged: adaptation scene by scene, versions, export | **core** | Owner's decision; `personal-edition.md` section 5 |
+| Advanced screenplay work: adaptation across scenes, episodes, pacing, consistency over a script | extension | Owner's decision. It reads and writes the core's screenplay data |
 
 When a row says "core" for a model-layer change and "extension" for the tool, the extension still calls the model only through `app/ai/` (section 10).
 
@@ -91,11 +87,13 @@ Checked by the loader:
 - **Migrations.** An extension's tables are migrated by its own Alembic directory with its own version table, `alembic_version_x_{name}`, after the core's. The core's Alembic environment ignores tables named `x_…`, so `alembic check` for the core gives the same answer with or without extensions. The launcher runs the core's upgrade and then each loaded extension's. An extension never alters a core table. As for the core, a downgrade is not supported.
 - **Messages.** Error codes of an extension start with `x.{name}.`. `messages()` must give the same keys for `en` and `zh-CN`, all with that prefix; they are merged into the server's messages at startup.
 
-Not in step 1: an extension cannot add a permission to `config/policy.yaml`. Its routes act for the signed-in user on that user's own data. Management routes wait for the hosted-service design.
+An extension's routes act for the signed-in user on that user's own data. Roles and permissions are not a core concept (`personal-edition.md` section 3): an extension that has management routes brings its own rules for them.
+
+**Identity.** Who the current user is comes from one interface, `Identity`, which at most one extension may supply in place of the core's single local owner. It is specified in `personal-edition.md` section 3.1, joins `Extension` with task P1 there, and raises `EXTENSION_API`.
 
 ## 3. Who pays for a call (`Payer`)
 
-Not built. Designed here, built when work on the hosted service starts (section 8, step 2). It joins the `Extension` protocol then, with a new `EXTENSION_API` number.
+Not built. Designed here, built when work on the hosted service starts (section 8, step 3). It joins the `Extension` protocol then, with a new `EXTENSION_API` number.
 
 Today every model call is paid with one of the user's own credentials. A payer is another source of credentials and a place to account for what was spent.
 
@@ -126,13 +124,15 @@ Rules, which the core's side of the interface must honour whatever a payer does:
 - `Estimate` is an upper bound from `max_tokens` and the context size, labelled approximate. The core computes it; it is also what the UI shows before an action starts.
 - `close` is called exactly once for every action that `open` accepted, also when the server restarts in the middle of one.
 
+A deployment's payer may declare that `own_keys` is not offered there. The core then leaves out the key screens and routes; this is settled when the payer is built.
+
 To re-check against the router when this is cut: the router has since gained per-credential spending caps, the pending-call record written before a request is sent, and estimates for scene writing. The protocol above predates them.
 
 ## 4. Output modules
 
 `AGENTS.md` rule 10 requires each output to be a module that declares its inputs, the capability it needs and the format it produces. The core's registry (`app/outputs/`, described in `text-outputs.md` section 8) holds the two core modules, `novel` and `screenplay`, and is closed: its ids, inputs and file formats are fixed lists in the contract.
 
-**No extension registers an output module in step 1**, and `Extension` has no method for it. The first modules an extension brings (review, then storyboard) keep their own tables and routes and read the story through the core services of section 10. Whether a media module should also appear in the core's output registry, and what the contract then needs, is decided with the first media module, from what it actually reads. Until then:
+**No extension registers an output module in step 1**, and `Extension` has no method for it. The advanced screenplay work and the storyboard are the first that may need one, or a way to register a scene tool with the shared run engine; both are designed with them (`personal-edition.md` section 5). The first modules an extension brings (review, then storyboard) keep their own tables and routes and read the story through the core services of section 10. Whether a media module should also appear in the core's output registry, and what the contract then needs, is decided with the first media module, from what it actually reads. Until then:
 
 - A module's model calls go through `app/ai/` with a call context like any other action.
 - Capabilities beyond text (image, speech, video) are added to the core's model layer when the first module needs them; the adapter and the metering unit are core, the module is not.
@@ -152,6 +152,7 @@ type FeatureState = Allowed | Trial | Locked
 - `GET /api/features` returns the state of every registered feature for the current user. It calls `feature_states` of each extension. If an extension raises, its features are reported `locked` with reason `unavailable` and the error class is logged.
 - An extension refuses a limited use with the core's error `feature.locked` (403, `params: {feature, reason}`), raised through one core helper so that the shape is the same everywhere.
 - **The core registers no feature names and never asks for a feature state on its own behalf.** This is how promise 2 of section 1 is kept. Tests assert it on both sides: no core route depends on the features module, and no core navigation entry names a feature.
+- The states exist so that the shell can treat every extension alike and so that a later plan can differ from another. An extension may report every feature `allowed` and limit use in some other way of its own, for example by what a call costs.
 - **A state limits starting new work, never reading.** What a user has already produced stays readable and exportable in every state. An extension's read and export routes do not check feature states (section 7, rule 7).
 
 Changed from the 2026-12-11 version: the core no longer defines `consume`, and no longer checks a feature before an extension's action. Both the module that is limited and the code that counts its uses live in the extension, so an interface between them in the core served nobody. What the core needs from them is the obligation in section 7, rule 8.
@@ -171,22 +172,29 @@ Owner's decision, 2026-12-13: organisations are not built now, and nothing in ow
 5. Routes are mounted only under `/api/x/{name}/`. An extension does not replace, wrap or intercept a core route, and adds no middleware.
 6. A payer follows section 3.
 7. **Reading and exporting what a user has made is never limited.** No feature state, and nothing else an extension decides, stops a user from reading or exporting results they already have.
-8. **A counted use is reserved before the work starts, confirmed only when the user got a result they can read, and released otherwise**, whether the work failed, was cancelled or was interrupted. The check and the reservation happen in one transaction under a lock on that user, so concurrent requests cannot reserve the same use twice. `startup` settles, by the same test, reservations whose work is no longer running.
+8. **Whatever an extension counts or charges is reserved before the work starts and settled on what actually happened**: a counted use is confirmed only when the user got a result they can read, and released otherwise; an amount is settled at the recorded usage. The check and the reservation happen in one transaction under a lock on that user, so concurrent requests cannot reserve the same use twice. `startup` settles, by the same test, reservations whose work is no longer running.
 9. An extension starts no background task of its own and calls no provider of its own (section 10).
 
 ## 8. Build order
 
-1. **Loader and surface.** Everything in sections 2, 5, 10, 11, 12 and 13. Cut into three tasks in section 14. Architect final review.
-2. **First extension: review of written text**, in the private repository. In the core it needs the router's `avoid` and whatever slot on the scene screen its design asks for (section 12).
-3. **Payer** — refactor the router's credential selection behind `Payer`, with `own_keys` as the only payer and no behaviour change; `actions.payer`; `Estimate`. Built when work on the hosted service starts. Architect final review (model layer).
-4. **Media outputs** — the storyboard first. The core gains the capabilities they need in the model layer (section 4).
+1. **Loader and surface.** Sections 2, 5, 10, 11, 12 and 13, as tasks E1–E3 of section 14. E1 is merged.
+2. **Clearing the boundary**: tasks P1–P5 of `personal-edition.md` section 8 (the identity interface, opening without sign-in, removing roles and account management, the page about the web edition, one migration baseline).
+3. **Payer** — refactor the router's credential selection behind `Payer`, with `own_keys` as the only payer and no behaviour change; `actions.payer`; `Estimate`. Needed before the web edition can serve anyone. Architect final review (model layer).
+4. **What the first extensions ask of the core**: the router's `avoid`; a slot on the scene screen; the registries of section 4 when a module needs them.
 5. **Organisations** — design first (section 6).
 
 The ledger and `guide` are core work and follow their own designs, not this order.
 
 ## 9. Decisions
 
-**By the owner, 2026-12-14** (this revision):
+**By the owner, 2026-12-14, second round** (recorded in `personal-edition.md`; where it differs from the list below, it decides):
+
+- This repository is the personal edition: one person, their own computer, their own keys. Accounts for several people and teams belong to the web edition.
+- Earlier wording is not binding, since there are no users; new wording must be true.
+- The screenplay as merged stays here. Advanced screenplay work, storyboard and the media after it are extensions.
+- The core stays AGPL.
+
+**By the owner, 2026-12-14, first round:**
 
 - Everything merged stays in the core, under the AGPL, and is never locked on the desktop package or a self-hosted server. No code moves and history is not rewritten.
 - The manual story ledger will be built in the core.
@@ -205,6 +213,7 @@ The ledger and `guide` are core work and follow their own designs, not this orde
 - Extensions keep their own prompts (section 10).
 - The core defines no interface for counting uses (section 5), and no output-module registration for extensions yet (section 4).
 - Extension screens are compiled into the hosted build from a folder that is empty here (section 12).
+- Second round: one owner behind one identity interface, isolation kept whole; opening without sign-in and what protects it; one migration baseline, once, before release; one page about the web edition (`personal-edition.md` sections 2, 3, 4 and 6).
 
 ## 10. What an extension builds on
 
