@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   renderHook,
   screen,
@@ -630,6 +631,126 @@ it.each([false, true])(
     else expect(lookup).not.toHaveBeenCalled();
   },
 );
+
+function registerSampleFeature() {
+  registerNavigation({
+    id: "sample",
+    area: "account",
+    route: "/me/x/sample",
+    labelKey: "usage:title",
+    order: 50,
+    feature: "sample.read",
+  });
+}
+
+const featureAnswer = (): Response =>
+  HttpResponse.json({ "sample.read": { state: "allowed" } });
+
+it("shows feature navigation after a retry and keeps the successful answer for the session", async () => {
+  mockSignedIn();
+  registerSampleFeature();
+  const lookup = vi
+    .fn(featureAnswer)
+    .mockImplementationOnce(() => HttpResponse.error());
+  server.use(http.get(url("/api/features"), lookup));
+  await show();
+  expect(await screen.findByRole("link", { name: "Usage" })).toBeVisible();
+  expect(lookup).toHaveBeenCalledTimes(2);
+
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    window.dispatchEvent(new Event("visibilitychange"));
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+    await observed.cache?.invalidateQueries();
+  });
+  expect(lookup).toHaveBeenCalledTimes(2);
+});
+
+it.each(["focus", "reconnect"])(
+  "starts a fresh lookup on %s after the two retries fail",
+  async (event) => {
+    mockSignedIn();
+    registerSampleFeature();
+    const failed = () => error(503, "sample.unavailable");
+    const lookup = vi
+      .fn(featureAnswer)
+      .mockImplementationOnce(failed)
+      .mockImplementationOnce(failed)
+      .mockImplementationOnce(failed);
+    server.use(http.get(url("/api/features"), lookup));
+    await show();
+    await waitFor(() =>
+      expect(
+        observed.cache?.getQueryState(["extension-features", account.id])
+          ?.status,
+      ).toBe("error"),
+    );
+    expect(lookup).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole("link", { name: "Usage" })).toBeNull();
+
+    if (event === "focus") window.dispatchEvent(new Event("focus"));
+    else {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    }
+    expect(await screen.findByRole("link", { name: "Usage" })).toBeVisible();
+    expect(lookup).toHaveBeenCalledTimes(4);
+  },
+);
+
+it("drops an in-flight feature retry when the account signs out", async () => {
+  mockSignedIn();
+  registerSampleFeature();
+  let resume = () => {};
+  const pending = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  let requestSignal: AbortSignal | undefined;
+  const lookup = vi
+    .fn<(info: { request: Request }) => Response | Promise<Response>>(() =>
+      HttpResponse.json({}),
+    )
+    .mockImplementationOnce(() => HttpResponse.error())
+    .mockImplementationOnce(({ request }) => {
+      requestSignal = request.signal;
+      return pending.then(featureAnswer);
+    });
+  server.use(
+    http.get(url("/api/features"), lookup),
+    http.post(
+      url("/api/auth/logout"),
+      () => new HttpResponse(null, { status: 204 }),
+    ),
+    http.post(url("/api/auth/login"), () => HttpResponse.json(otherAccount)),
+  );
+  try {
+    await show();
+    await waitFor(() => expect(requestSignal).toBeDefined());
+    expect(requestSignal?.aborted).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(requestSignal?.aborted).toBe(true);
+    await login(otherAccount.email);
+    await screen.findByRole("heading", { name: "Projects" });
+    await waitFor(() =>
+      expect(
+        observed.cache?.getQueryData(["extension-features", otherAccount.id]),
+      ).toEqual({}),
+    );
+    await act(async () => {
+      resume();
+      await pending;
+    });
+    expect(
+      observed.cache?.getQueryData(["extension-features", account.id]),
+    ).toBeUndefined();
+    expect(screen.queryByRole("link", { name: "Usage" })).toBeNull();
+    expect(lookup).toHaveBeenCalledTimes(3);
+  } finally {
+    resume();
+  }
+});
 
 it("renders registered project links in the header beside account navigation", async () => {
   registerNavigation({

@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { createContext, useContext } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext, useEffect } from "react";
 import type { Api } from "../api/client";
 import type { paths } from "../api/schema";
 import { navigationEntries } from "./navigation";
@@ -19,19 +19,42 @@ export function useSessionFeatures(api: Api, user: User | null) {
   const registered =
     navigationEntries().some(({ feature }) => feature) ||
     shellRoutes().some(({ feature }) => feature);
+  const userId = user?.id;
+  const canDiscover = Boolean(user && !user.must_change_password && registered);
+  const cache = useQueryClient();
   const { data } = useQuery({
-    queryKey: ["extension-features", user?.id],
-    enabled: Boolean(user && !user.must_change_password && registered),
+    queryKey: ["extension-features", userId],
+    enabled: (query) => canDiscover && query.state.data === undefined,
     // The API already cancels on session change. Keeping the query alive
     // across screen changes gives every subscriber the same answer.
     queryFn: async () =>
       (await api.GET("/api/features", { cache: "no-store" })).data ?? empty,
-    staleTime: Infinity,
     gcTime: Infinity,
-    retry: false,
+    networkMode: "online",
+    retry: 2,
+    retryDelay: (attempt) => 250 * 2 ** attempt,
     retryOnMount: false,
-    refetchOnReconnect: false,
-    refetchOnWindowFocus: false,
+    refetchOnReconnect: true,
+    refetchOnWindowFocus: true,
   });
+
+  useEffect(() => {
+    if (!canDiscover || data !== undefined) return;
+    // A window can regain focus without changing the tab's visibility.
+    function onFocus() {
+      void cache.refetchQueries(
+        {
+          queryKey: ["extension-features", userId],
+          exact: true,
+          type: "active",
+          predicate: (query) => query.state.status === "error",
+        },
+        { cancelRefetch: false },
+      );
+    }
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [cache, canDiscover, data, userId]);
+
   return user && !user.must_change_password ? (data ?? empty) : empty;
 }
