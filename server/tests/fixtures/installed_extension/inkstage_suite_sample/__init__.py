@@ -3,7 +3,7 @@ from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter
-from sqlalchemy import JSON, text, true
+from sqlalchemy import JSON, ForeignKeyConstraint, text, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -25,8 +25,15 @@ PREFIX = "/api/x/suite_sample"
 
 class SampleRecord(ProjectChildMixin, Base):
     __tablename__ = "x_suite_sample_records"
-    __table_args__ = project_child_constraints(__tablename__)
+    __table_args__ = (
+        *project_child_constraints(__tablename__),
+        ForeignKeyConstraint(
+            ("scene_version_id", "owner_id"),
+            ("scene_versions.id", "scene_versions.owner_id"),
+        ),
+    )
 
+    scene_version_id: Mapped[UUID | None]
     snapshot: Mapped[dict[str, bool]] = mapped_column(JSON, server_default=text("'{}'"))
 
 

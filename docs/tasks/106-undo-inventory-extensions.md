@@ -10,4 +10,5 @@
 
 - Require declarations for extension JSON columns and reject live references to targets that adoption undo can remove until the core offers a hook.
 - Audit closed inventories of tables, columns, routes, errors and locales. Scope core inventories to the core and use extension declarations where the checks apply to both.
+- Exercise historical downgrades in an isolated core schema. Give the installed sample a foreign key to scene versions to verify that a downgrade leaves extension dependencies intact.
 - Give the installed sample a declared JSON column. Run the undo inventory in the installed-wheel CI step and record full installed-suite results for SQLite and PostgreSQL in the PR.

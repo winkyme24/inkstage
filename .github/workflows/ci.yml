@@ -78,6 +78,8 @@ jobs:
             tests/isolation/test_isolation.py tests/isolation/test_append_only_keys.py \
             tests/isolation/test_undo_guards.py::test_undo_classification_accounts_for_live_references \
             tests/isolation/test_payer.py::test_payer_ledger_isolation \
+            tests/isolation/test_assist_migration.py \
+            tests/isolation/test_scenes.py::test_scene_migration_round_trip_with_data \
             tests/isolation/test_manuscript_reader.py::test_unsupported_or_incomplete_files
       - run: uv run pytest
       - run: uv run alembic upgrade head

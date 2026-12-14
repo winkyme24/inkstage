@@ -20,6 +20,7 @@ from tests.isolation.test_ai_metering import OBSERVED, add_credential
 from tests.test_identities import login
 
 
+@pytest.mark.usefixtures("core_migration_db")
 async def test_payer_migration_preserves_ledger(
     app: FastAPI,
     client: AsyncClient,

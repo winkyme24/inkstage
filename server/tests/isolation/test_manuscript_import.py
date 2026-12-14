@@ -759,6 +759,7 @@ async def test_ordinary_neighbour_restore_leaves_the_import_heading_on_offer(
     assert offer["original_mark"] not in layout["marks"]
 
 
+@pytest.mark.usefixtures("core_migration_db")
 async def test_manuscript_receipts_migrate_with_history_and_stay_out_of_bundles(
     app, client, manuscript_project, settings, monkeypatch, inline_manuscript_reader
 ):
