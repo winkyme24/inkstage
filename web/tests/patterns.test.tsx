@@ -920,8 +920,8 @@ it("names the minimum length for a new password in Chinese", async () => {
       }),
     ),
   );
-  await show("zh-CN", <AuthScreen mode="password" submit={submit} />);
-  const button = screen.getByRole("button", { name: "修改密码" });
+  await show("zh-CN", <AuthScreen mode="forced" submit={submit} />);
+  const button = screen.getByRole("button", { name: "保存" });
   await userEvent.click(button);
   const field = screen.getByLabelText("新密码");
   expect(await screen.findByRole("alert")).toHaveTextContent(

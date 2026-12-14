@@ -1,3 +1,4 @@
+import { openSmokeSession } from "./support/smoke-session";
 import { expect } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -5,9 +6,11 @@ import type { components } from "../src/api/schema";
 import { test } from "./support/smoke";
 
 test.afterEach(async ({ page }) => {
-  if ((await page.request.get("/api/auth/me")).ok())
+  if ((await page.request.get("/api/current-user")).ok())
     expect(
-      await page.request.patch("/api/me", { data: { locale: "en" } }),
+      await page.request.put("/api/local/settings/locale", {
+        data: { locale: "en" },
+      }),
     ).toBeOK();
 });
 
@@ -65,10 +68,6 @@ for (const sample of [
         });
       }
     }
-    const email = process.env.INKSTAGE_SMOKE_EMAIL;
-    const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-    if (!email || !password)
-      throw new Error("Smoke account was not configured.");
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.name));
     page.on("console", (message) => {
@@ -90,11 +89,11 @@ for (const sample of [
         await route.continue();
       }
     });
+    expect(await openSmokeSession(page)).toBeOK();
     expect(
-      await page.request.post("/api/auth/login", { data: { email, password } }),
-    ).toBeOK();
-    expect(
-      await page.request.patch("/api/me", { data: { locale: sample.locale } }),
+      await page.request.put("/api/local/settings/locale", {
+        data: { locale: sample.locale },
+      }),
     ).toBeOK();
     await page.goto("/me/keys");
     await expect(

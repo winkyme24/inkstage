@@ -1,6 +1,7 @@
 import { expect, type Locator } from "@playwright/test";
 import { validationKeys } from "../src/api/errors";
 import { test as base } from "./support/smoke";
+import { openSmokeSession } from "./support/smoke-session";
 
 const test = base.extend<{ browserContract: void }>({
   browserContract: [
@@ -32,43 +33,46 @@ const test = base.extend<{ browserContract: void }>({
   ],
 });
 
-test("signs in and out with the SQLite-backed server", async ({ page }) => {
+test("opens from the shortcut and closes its session", async ({ page }) => {
   const discoveryRequests: string[] = [];
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
     if (pathname === "/api/features" || pathname === "/api/extensions")
       discoveryRequests.push(pathname);
   });
-  const email = process.env.INKSTAGE_SMOKE_EMAIL;
-  const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-  if (!email || !password) throw new Error("Smoke account was not configured.");
-
   const response = await page.goto("/projects");
   expect(await response?.headerValue("content-security-policy")).toContain(
     "script-src 'self'",
   );
-  await expect(page).toHaveURL(/\/login$/u);
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in" }).press("Enter");
+  await expect(
+    page.getByRole("heading", {
+      name: "Open Inkstage from its shortcut",
+    }),
+  ).toBeVisible();
+  await openSmokeSession(page);
+  await page.request.put("/api/local/settings/locale", {
+    data: { locale: "en" },
+  });
+  await page.goto("/projects");
   await expect(
     page.getByRole("heading", { name: "Project list" }),
   ).toBeVisible();
-  await expect(page.getByRole("main")).toBeFocused();
   await expect(page.getByRole("main")).toHaveCSS("outline-style", "none");
-  await expect(await page.request.get("/api/auth/me")).toBeOK();
+  await expect(await page.request.get("/api/current-user")).toBeOK();
 
-  const rejectedPassword = await page.request.post("/api/auth/password", {
-    data: { current_password: password, new_password: "short" },
+  const rejectedPassword = await page.request.put("/api/local/password", {
+    data: { new_password: "short" },
   });
   expect(rejectedPassword.status()).toBe(422);
   const field = (await rejectedPassword.json()).error.params.errors[0];
   expect(field).toEqual({ field: "body.new_password", type: "too_short" });
   expect(validationKeys).toContain(`errors:validation.${field.type}`);
 
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  expect((await page.request.get("/api/auth/me")).status()).toBe(401);
+  await page.getByRole("button", { name: "Close session" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Open Inkstage from its shortcut" }),
+  ).toBeVisible();
+  expect((await page.request.get("/api/current-user")).status()).toBe(401);
   expect(discoveryRequests).toEqual([]);
 });
 
@@ -78,14 +82,10 @@ test("keeps not-found and project status panels inset and compact", async ({
   const width = 1366;
   const height = 768;
   await page.setViewportSize({ width, height });
-  await expect(
-    await page.request.post("/api/auth/login", {
-      data: {
-        email: process.env.INKSTAGE_SMOKE_EMAIL,
-        password: process.env.INKSTAGE_SMOKE_PASSWORD,
-      },
-    }),
-  ).toBeOK();
+  await openSmokeSession(page);
+  await page.request.put("/api/local/settings/locale", {
+    data: { locale: "en" },
+  });
   const main = page.getByRole("main");
   const header = page.getByRole("banner");
   async function expectInset(panel: Locator) {
@@ -138,9 +138,13 @@ test("keeps not-found and project status panels inset and compact", async ({
 test("recovers from a missing asset without replacing an open form", async ({
   page,
 }) => {
-  await page.goto("/login");
-  const email = page.getByLabel("Email");
-  await email.fill("pending input");
+  await openSmokeSession(page);
+  await page.request.put("/api/local/settings/locale", {
+    data: { locale: "en" },
+  });
+  await page.goto("/password");
+  const password = page.getByLabel("New password");
+  await password.fill("pending input");
 
   const missingAsset = "/assets/removed-in-upgrade.js";
   const response = page.waitForResponse(
@@ -155,44 +159,40 @@ test("recovers from a missing asset without replacing an open form", async ({
 
   const reload = page.getByRole("button", { name: "Reload Inkstage" });
   await expect(reload).toBeVisible();
-  await expect(email).toHaveValue("pending input");
+  await expect(password).toHaveValue("pending input");
   await reload.click();
   await expect(page.getByText(/reload is paused/iu)).toBeVisible();
-  await expect(email).toHaveValue("pending input");
+  await expect(password).toHaveValue("pending input");
 
-  await email.clear();
+  await password.clear();
   await Promise.all([page.waitForEvent("load"), reload.click()]);
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Start password" }),
+  ).toBeVisible();
   await expect(reload).toBeHidden();
   await expect(
     page.locator('script:not([src]), style, [style], img[src^="data:"]'),
   ).toHaveCount(0);
 });
 
-test("maps the validation types the real sign-in route produces", async ({
+test("maps the validation types the real handoff route produces", async ({
   request,
 }) => {
   const cases = [
-    [{ email: "x", password: "invented" }, "too_short"],
-    [
-      { email: `${"x".repeat(255)}@example.test`, password: "invented" },
-      "too_long",
-    ],
-    [{ email: 12, password: "invented" }, "string_type"],
-    [{ email: "invalid", password: "invented" }, "string_pattern_mismatch"],
-    [{ password: "invented" }, "missing"],
-    [
-      { email: "invalid\u0000@example.test", password: "invented" },
-      "value_error",
-    ],
+    [{ token: "x" }, "string_too_short"],
+    [{ token: "x".repeat(255) }, "string_too_long"],
+    [{ token: 12 }, "string_type"],
+    [{ token: "!".repeat(43) }, "string_pattern_mismatch"],
+    [{}, "missing"],
+    [{ token: "\u0000".repeat(43) }, "string_pattern_mismatch"],
   ] as const;
 
   for (const [data, expectedType] of cases) {
-    const response = await request.post("/api/auth/login", { data });
+    const response = await request.post("/api/local/session", { data });
     expect(response.status()).toBe(422);
     const body = await response.json();
     expect(body.error.params.errors).toContainEqual({
-      field: "body.email",
+      field: "body.token",
       type: expectedType,
     });
     for (const { type } of body.error.params.errors) {

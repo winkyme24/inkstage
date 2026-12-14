@@ -23,8 +23,8 @@
   "discardDraft": "Discard",
   "discardQuestion": "Discard this draft?",
   "signOutTitle": "Some drafts are still unsaved",
-  "signOutHelp": "Go back to keep working, or sign out and leave the drafts here for your next sign-in.",
-  "signOutUnsafeHelp": "Go back to copy or save your drafts, or sign out and keep this window open.",
+  "signOutHelp": "Go back to keep working, or close the session and leave the drafts here for when you return.",
+  "signOutUnsafeHelp": "Go back to copy or save your drafts, or close the session and keep this window open.",
   "signOutVolatile": "Some drafts could not be stored. Keep this browser window open to retain them.",
   "keepAndSignOut": "Keep drafts and sign out",
   "goBack": "Go back"

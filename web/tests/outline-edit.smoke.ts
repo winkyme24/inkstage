@@ -1,3 +1,4 @@
+import { openSmokeSession } from "./support/smoke-session";
 import { expect, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -72,13 +73,11 @@ for (const locale of ["en", "zh-CN"] as const) {
   test(`edits and restores the real outline in ${locale}`, async ({ page }) => {
     test.setTimeout(120_000);
     const labels = strings[locale];
-    const email = process.env.INKSTAGE_SMOKE_EMAIL;
-    const password = process.env.INKSTAGE_SMOKE_PASSWORD;
+    await expect(await openSmokeSession(page)).toBeOK();
     await expect(
-      await page.request.post("/api/auth/login", { data: { email, password } }),
-    ).toBeOK();
-    await expect(
-      await page.request.patch("/api/me", { data: { locale } }),
+      await page.request.put("/api/local/settings/locale", {
+        data: { locale },
+      }),
     ).toBeOK();
     const setup = await page.request.post("/api/projects", {
       data: { name: "《冬潮来信》", writing_language: "zh-CN" },
@@ -306,7 +305,9 @@ for (const locale of ["en", "zh-CN"] as const) {
     // The existing child is visible between its parent and the next sibling.
     expect(displayed[original + 2]).toContain("空船的来路");
     await expect(
-      await page.request.patch("/api/me", { data: { locale: "en" } }),
+      await page.request.put("/api/local/settings/locale", {
+        data: { locale: "en" },
+      }),
     ).toBeOK();
   });
 }

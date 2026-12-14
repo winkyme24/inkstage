@@ -1,10 +1,8 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 
-process.env.INKSTAGE_SMOKE_EMAIL ??= `${randomUUID()}@example.test`;
-process.env.INKSTAGE_SMOKE_PASSWORD ??= randomBytes(24).toString("hex");
-process.env.INKSTAGE_SETUP_SMOKE_TOKEN ??= randomBytes(32).toString("hex");
+process.env.INKSTAGE_SMOKE_HANDOFF_SECRET ??= randomBytes(32).toString("hex");
 
 const smokeServer = {
   command: "uv run --locked python -m tests.web_smoke_server",

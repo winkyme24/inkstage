@@ -22,7 +22,7 @@ function ImportProject({
   refresh,
 }: {
   close: () => void;
-  openProject: (id: string) => void;
+  openProject: (id: string) => Promise<void>;
   refresh: () => void;
 }) {
   const { t } = useTranslation();
@@ -75,7 +75,7 @@ function ImportProject({
             });
             if (data) {
               await rememberDroppedReferences(data, file);
-              openProject(data.project_id);
+              await openProject(data.project_id);
             }
           } finally {
             refresh();
@@ -110,7 +110,7 @@ function ImportProject({
   );
 }
 
-export function ProjectStep({ finish }: { finish: () => void }) {
+export function ProjectStep({ finish }: { finish: () => Promise<void> }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
   const cache = useQueryClient();
@@ -126,8 +126,8 @@ export function ProjectStep({ finish }: { finish: () => void }) {
     void cache.invalidateQueries({ queryKey: keys.projects });
   }
 
-  function openProject(id: string) {
-    finish();
+  async function openProject(id: string) {
+    await finish();
     void navigate(projectPath(id), { replace: true });
   }
 
@@ -147,7 +147,7 @@ export function ProjectStep({ finish }: { finish: () => void }) {
                     : writingLanguage,
               },
             });
-            if (data) openProject(data.id);
+            if (data) await openProject(data.id);
           } finally {
             refresh();
           }
@@ -214,17 +214,6 @@ export function ProjectStep({ finish }: { finish: () => void }) {
           <Notice tone="warning">{form.error.message}</Notice>
         )}
         <div className={styles.actions}>
-          <button
-            type="button"
-            className={styles.quiet}
-            disabled={form.busy}
-            onClick={() => {
-              finish();
-              void navigate("/projects", { replace: true });
-            }}
-          >
-            {t("setup:skip")}
-          </button>
           <button
             type="button"
             disabled={form.busy}

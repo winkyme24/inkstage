@@ -42,7 +42,7 @@
     "description": "新建项目开始写作，也可以导入已有的项目包。"
   },
   "account": {
-    "title": "账号",
+    "title": "设置",
     "displayName": "当前账号为「{{name}}」",
     "language": "界面语言",
     "security": "密码",

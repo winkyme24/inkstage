@@ -220,8 +220,8 @@ it("keeps the conflict open if keeping the current version fails after copying",
 it("vetoes reload on storage failure and asks before signing out without dropping the draft", async () => {
   mockSignedIn();
   server.use(
-    http.post(
-      url("/api/auth/logout"),
+    http.delete(
+      url("/api/local/session"),
       () => new HttpResponse(null, { status: 204 }),
     ),
   );
@@ -245,7 +245,7 @@ it("vetoes reload on storage failure and asks before signing out without droppin
   ).toBe(false);
   await renderWithProviders();
   await userEvent.click(
-    await screen.findByRole("button", { name: "Sign out" }),
+    await screen.findByRole("button", { name: "Close session" }),
   );
   const dialog = await screen.findByRole("dialog", {
     name: "Some drafts are still unsaved",

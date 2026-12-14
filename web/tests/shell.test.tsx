@@ -19,7 +19,7 @@ import { http, HttpResponse } from "msw";
 import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Api } from "../src/api/client";
-import type { components } from "../src/api/schema";
+
 import { EmptyState } from "../src/shared/RegionStates";
 import { useApi } from "../src/shell/api-context";
 import { registerNavigation } from "../src/shell/navigation";
@@ -135,14 +135,23 @@ function show(path = "/projects", browserLanguage = "en") {
   });
 }
 
-async function login(email = account.email) {
-  fireEvent.change(await screen.findByLabelText("Email"), {
-    target: { value: email },
+async function reopen(user = account) {
+  const key = "sample-session-key";
+  server.use(
+    http.post(url("/api/local/session"), () => {
+      server.use(
+        http.get(url("/api/current-user"), () => HttpResponse.json(user)),
+      );
+      return HttpResponse.json({ session_key: key });
+    }),
+    http.get(url("/api/current-user"), () =>
+      error(401, "auth.authentication_required"),
+    ),
+  );
+  await act(async () => {
+    window.history.replaceState(null, "", "/#token=sample-handoff");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
   });
-  fireEvent.change(screen.getByLabelText("Password"), {
-    target: { value: "invented-initial-value" },
-  });
-  await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 }
 
 describe("shell session and route guards", () => {
@@ -161,21 +170,12 @@ describe("shell session and route guards", () => {
           requests.push("identity");
           return error(401, "auth.authentication_required");
         }),
-        http.post<never, components["schemas"]["LoginInput"]>(
-          url("/api/auth/login"),
-          async ({ request }) => {
-            expect(request.headers.get("Accept-Language")).toBe("en");
-            expect(await request.json()).toEqual({
-              email: account.email,
-              password: "invented-initial-value",
-            });
-            return HttpResponse.json(account);
-          },
-        ),
       );
       const { container } = await show("/projects?view=all#list");
       expect(
-        await screen.findByRole("heading", { name: "Sign in" }),
+        await screen.findByRole("heading", {
+          name: "Open Inkstage from its shortcut",
+        }),
       ).toBeVisible();
       expect(container.querySelector("main img[alt='']")).toHaveAttribute(
         "src",
@@ -183,7 +183,7 @@ describe("shell session and route guards", () => {
       );
       expect(requests).toEqual(["meta", "identity"]);
       await accessible(container);
-      await login();
+      await reopen();
       expect(
         await screen.findByRole("navigation", { name: "Account navigation" }),
       ).toBeVisible();
@@ -206,14 +206,15 @@ describe("shell session and route guards", () => {
       http.get(url("/api/current-user"), () =>
         error(401, "auth.authentication_required"),
       ),
-      http.post(url("/api/auth/login"), () => HttpResponse.json(account)),
     );
     await expect(api?.GET("/api/current-user")).rejects.toMatchObject({
       code: "auth.authentication_required",
     });
     expect(cache?.getQueryData(["private"])).toBeUndefined();
-    await screen.findByRole("heading", { name: "Sign in" });
-    await login();
+    await screen.findByRole("heading", {
+      name: "Open Inkstage from its shortcut",
+    });
+    await reopen();
     await screen.findByRole("heading", { name: "Projects" });
     expect(observed.path).toBe("/projects?view=recent");
   });
@@ -223,18 +224,17 @@ describe("shell session and route guards", () => {
     async (reason) => {
       mockProject();
       server.use(
-        http.post(
-          url("/api/auth/logout"),
+        http.delete(
+          url("/api/local/session"),
           () => new HttpResponse(null, { status: 204 }),
-        ),
-        http.post(url("/api/auth/login"), () =>
-          HttpResponse.json(otherAccount),
         ),
       );
       await show(`/p/${project.id}/unknown-test-screen?node=9#note`);
       await screen.findByRole("heading", { name: "Page not found" });
       if (reason === "sign-out") {
-        await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+        await userEvent.click(
+          screen.getByRole("button", { name: "Close session" }),
+        );
       } else {
         server.use(
           http.get(url("/api/current-user"), () =>
@@ -247,14 +247,11 @@ describe("shell session and route guards", () => {
           status: 401,
         });
       }
-      await screen.findByRole("heading", { name: "Sign in" });
+      await screen.findByRole("heading", {
+        name: "Open Inkstage from its shortcut",
+      });
       expect(observed.historyState).toBeNull();
-      const message = screen.queryByText(
-        "Your sign-in has ended. Sign in again to continue.",
-      );
-      if (reason === "session expiry") expect(message).toBeVisible();
-      else expect(message).toBeNull();
-      await login(otherAccount.email);
+      await reopen(otherAccount);
       await screen.findByRole("heading", { name: "Projects" });
       expect(observed.path).toBe("/projects");
     },
@@ -263,17 +260,16 @@ describe("shell session and route guards", () => {
   it("discards a return address after an explicit sign-out even for the same account", async () => {
     server.use(
       http.get(url("/api/current-user"), () => HttpResponse.json(account)),
-      http.post(
-        url("/api/auth/logout"),
+      http.delete(
+        url("/api/local/session"),
         () => new HttpResponse(null, { status: 204 }),
       ),
-      http.post(url("/api/auth/login"), () => HttpResponse.json(account)),
     );
     await show("/projects?view=previous");
     await userEvent.click(
-      await screen.findByRole("button", { name: "Sign out" }),
+      await screen.findByRole("button", { name: "Close session" }),
     );
-    await login();
+    await reopen();
     await screen.findByRole("heading", { name: "Projects" });
     expect(observed.path).toBe("/projects");
   });
@@ -321,12 +317,12 @@ describe("shell session and route guards", () => {
   it("keeps sign-out focused when the request fails", async () => {
     server.use(
       http.get(url("/api/current-user"), () => HttpResponse.json(account)),
-      http.post(url("/api/auth/logout"), () =>
+      http.delete(url("/api/local/session"), () =>
         error(503, "unavailable", "Sign-out failed"),
       ),
     );
     await show();
-    const button = await screen.findByRole("button", { name: "Sign out" });
+    const button = await screen.findByRole("button", { name: "Close session" });
     await userEvent.click(button);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Sign-out failed",
@@ -337,11 +333,10 @@ describe("shell session and route guards", () => {
   it("cancels an old account's outstanding request before a different account signs in", async () => {
     server.use(
       http.get(url("/api/current-user"), () => HttpResponse.json(account)),
-      http.post(
-        url("/api/auth/logout"),
+      http.delete(
+        url("/api/local/session"),
         () => new HttpResponse(null, { status: 204 }),
       ),
-      http.post(url("/api/auth/login"), () => HttpResponse.json(otherAccount)),
     );
     await show();
     await screen.findByRole("heading", { name: "Projects" });
@@ -366,8 +361,10 @@ describe("shell session and route guards", () => {
       .catch((failure: unknown) => failure);
     try {
       await started;
-      await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
-      await login(otherAccount.email);
+      await userEvent.click(
+        screen.getByRole("button", { name: "Close session" }),
+      );
+      await reopen(otherAccount);
       await screen.findByRole("heading", { name: "Projects" });
     } finally {
       finish();
@@ -394,18 +391,15 @@ describe("shell session and route guards", () => {
           return HttpResponse.json(meta);
         }),
         http.get(url("/api/current-user"), () =>
-          error(403, "auth.password_change_required"),
+          HttpResponse.json({ ...account, password_change_required: true }),
         ),
-        http.get(url("/api/auth/me"), () =>
-          HttpResponse.json({ ...account, must_change_password: true }),
-        ),
-        http.post(
-          url("/api/auth/password"),
+        http.put(
+          url("/api/local/password"),
           () => new HttpResponse(null, { status: 204 }),
         ),
       );
       const { container } = await show(path);
-      await screen.findByRole("heading", { name: "Change password" });
+      await screen.findByRole("heading", { name: "Start password" });
       expect(container.querySelector("main img[alt='']")).toHaveAttribute(
         "src",
         "/assets/lighthouse.svg",
@@ -421,9 +415,7 @@ describe("shell session and route guards", () => {
       fireEvent.change(screen.getByLabelText("New password"), {
         target: { value: "invented-changed-value" },
       });
-      await userEvent.click(
-        screen.getByRole("button", { name: "Change password" }),
-      );
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
       await screen.findByRole("heading", { name: "Projects" });
       expect(observed.path).toBe("/projects");
     },
@@ -444,26 +436,9 @@ describe("shell session and route guards", () => {
       status: 403,
     });
     expect(
-      await screen.findByRole("heading", { name: "Change password" }),
+      await screen.findByRole("heading", { name: "Start password" }),
     ).toBeVisible();
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
-  });
-
-  it("shows a full-page origin error with a link to the configured address", async () => {
-    server.use(
-      http.post(url("/api/auth/login"), () =>
-        error(403, "auth.origin_not_allowed"),
-      ),
-    );
-    const { container } = await show();
-    await login();
-    expect(
-      await screen.findByRole("link", { name: meta.public_url }),
-    ).toHaveAttribute("href", meta.public_url + "/");
-    expect(
-      screen.queryByRole("button", { name: "Sign in" }),
-    ).not.toBeInTheDocument();
-    await accessible(container);
   });
 
   it("uses the account locale and returns to the browser locale after sign-out", async () => {
@@ -471,33 +446,21 @@ describe("shell session and route guards", () => {
       http.get(url("/api/current-user"), () =>
         HttpResponse.json({ ...account, locale: "zh-CN" }),
       ),
-      http.post(url("/api/auth/logout"), ({ request }) => {
+      http.delete(url("/api/local/session"), ({ request }) => {
         expect(request.headers.get("Accept-Language")).toBe("zh-CN");
         return new HttpResponse(null, { status: 204 });
       }),
     );
     const { language } = await show();
     await userEvent.click(
-      await screen.findByRole("button", { name: "退出登录" }),
+      await screen.findByRole("button", { name: "结束会话" }),
     );
     expect(
-      await screen.findByRole("heading", { name: "Sign in" }),
+      await screen.findByRole("heading", {
+        name: "Open Inkstage from its shortcut",
+      }),
     ).toBeVisible();
     expect(language.language).toBe("en");
-  });
-
-  it("routes an empty installation to the setup boundary", async () => {
-    server.use(
-      http.get(url("/api/meta"), () =>
-        HttpResponse.json({ ...meta, setup_required: true }),
-      ),
-    );
-    const { container } = await show("/login");
-    expect(
-      await screen.findByRole("heading", { name: "First-time setup" }),
-    ).toBeVisible();
-    expect(observed.path).toBe("/setup");
-    await accessible(container);
   });
 
   it("keeps the loading region and lets the user retry a failed startup", async () => {
@@ -516,7 +479,9 @@ describe("shell session and route guards", () => {
     server.resetHandlers();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(
-      await screen.findByRole("heading", { name: "Sign in" }),
+      await screen.findByRole("heading", {
+        name: "Open Inkstage from its shortcut",
+      }),
     ).toBeVisible();
     expect(screen.getByRole("main")).toHaveFocus();
   });
@@ -539,86 +504,6 @@ describe("shell session and route guards", () => {
     expect(
       screen.queryByRole("button", { name: "Dismiss" }),
     ).not.toBeInTheDocument();
-  });
-});
-
-describe("authentication form errors", () => {
-  it("keeps pending form input in place when an asset reload is requested", async () => {
-    await show();
-    const email = await screen.findByLabelText("Email");
-    const user = userEvent.setup();
-    await user.type(email, account.email);
-    const requestReload = () =>
-      window.dispatchEvent(
-        new Event("inkstage:before-asset-reload", { cancelable: true }),
-      );
-    // The form can be visible before its reload listener is installed.
-    await waitFor(() => expect(requestReload()).toBe(false));
-    expect(email).toHaveValue(account.email);
-    await user.clear(email);
-    expect(requestReload()).toBe(true);
-  });
-
-  it("associates server validation with the field and focuses it", async () => {
-    server.use(
-      http.post(url("/api/auth/login"), () =>
-        error(422, "validation_failed", "Invalid", {
-          errors: [{ field: "body.email", type: "too_long" }],
-        }),
-      ),
-    );
-    const { container } = await show();
-    await login();
-    const input = screen.getByLabelText("Email");
-    await waitFor(() =>
-      expect(input).toHaveAccessibleDescription("Enter fewer characters."),
-    );
-    expect(input).toHaveFocus();
-    expect(input).toHaveAttribute("aria-invalid", "true");
-    await accessible(container);
-  });
-
-  it("shows the server's sign-in failure message and adds the lock hint after repeated failures", async () => {
-    server.use(
-      http.post(url("/api/auth/login"), () =>
-        error(
-          401,
-          "auth.invalid_credentials",
-          "The email or password is incorrect.",
-        ),
-      ),
-    );
-    const { container } = await show();
-    await login();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The email or password is incorrect.",
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText(/account may be locked/)).toBeVisible();
-    await accessible(container);
-  });
-
-  it("blocks submission during IME composition", async () => {
-    const submit = vi.fn(() => HttpResponse.json(account));
-    server.use(http.post(url("/api/auth/login"), submit));
-    await show();
-    const email = await screen.findByLabelText("Email");
-    const password = screen.getByLabelText("Password");
-    fireEvent.change(email, { target: { value: account.email } });
-    fireEvent.change(password, { target: { value: "invented-initial-value" } });
-    fireEvent.compositionStart(password);
-    expect(
-      fireEvent.keyDown(password, { key: "Enter", isComposing: true }),
-    ).toBe(false);
-    fireEvent.submit(password.closest("form")!);
-    expect(submit).not.toHaveBeenCalled();
-    fireEvent.compositionEnd(password);
-    expect(fireEvent.keyDown(password, { key: "Enter", keyCode: 229 })).toBe(
-      false,
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await screen.findByRole("heading", { name: "Projects" });
-    expect(submit).toHaveBeenCalledOnce();
   });
 });
 
@@ -732,20 +617,23 @@ it("drops an in-flight feature retry when the account signs out", async () => {
     });
   server.use(
     http.get(url("/api/features"), lookup),
-    http.post(
-      url("/api/auth/logout"),
+    http.delete(
+      url("/api/local/session"),
       () => new HttpResponse(null, { status: 204 }),
     ),
-    http.post(url("/api/auth/login"), () => HttpResponse.json(otherAccount)),
   );
   try {
     await show();
     await waitFor(() => expect(requestSignal).toBeDefined());
     expect(requestSignal?.aborted).toBe(false);
-    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    await screen.findByRole("heading", { name: "Sign in" });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Close session" }),
+    );
+    await screen.findByRole("heading", {
+      name: "Open Inkstage from its shortcut",
+    });
     expect(requestSignal?.aborted).toBe(true);
-    await login(otherAccount.email);
+    await reopen(otherAccount);
     await screen.findByRole("heading", { name: "Projects" });
     await waitFor(() =>
       expect(

@@ -10,7 +10,6 @@ import { Notice } from "../../shared/Notice";
 import { SavedReceipt, useSavedReceipt } from "../../shared/SavedReceipt";
 import { AccountPage } from "../../shared/ScreenLayout";
 import { useApi } from "../../shell/api-context";
-import { useSignedInUser } from "../../shell/user-context";
 import { useScreenForm } from "./form";
 import { projectListKeys } from "./keys";
 import styles from "./Projects.module.css";
@@ -20,7 +19,6 @@ const locales: readonly Locale[] = ["en", "zh-CN"];
 
 export function AccountScreen() {
   const { t, i18n } = useTranslation();
-  const account = useSignedInUser();
   const api = useApi();
   const cache = useQueryClient();
   const [choice, setChoice] = useState<Locale>(
@@ -35,26 +33,16 @@ export function AccountScreen() {
   async function save() {
     if (!dirty) return;
     receipt.clear();
-    const { data } = await api.PATCH("/api/me", { body: { locale: choice } });
-    if (data) {
-      await i18n.changeLanguage(data.locale);
-      setChoice(data.locale);
-      receipt.saved();
-      selector.current?.focus();
-      void cache.invalidateQueries({ queryKey: projectListKeys.account });
-    }
+    await api.PUT("/api/local/settings/locale", { body: { locale: choice } });
+    await i18n.changeLanguage(choice);
+    receipt.saved();
+    selector.current?.focus();
+    void cache.invalidateQueries({ queryKey: projectListKeys.account });
   }
 
   return (
     <AccountPage title={t("projects:account.title")}>
       <div className={styles.account}>
-        <p>
-          {account.display_name?.trim()
-            ? t("projects:account.displayName", {
-                name: account.display_name.trim(),
-              })
-            : t("projects:account.noDisplayName")}
-        </p>
         <form
           ref={form.element}
           onSubmit={form.submit(save)}
@@ -102,7 +90,7 @@ export function AccountScreen() {
           </FormSection>
         </form>
         <FormSection title={t("projects:account.security")}>
-          <Link to="/password">{t("auth:changePassword")}</Link>
+          <Link to="/password">{t("auth:passwordSettings")}</Link>
         </FormSection>
       </div>
     </AccountPage>

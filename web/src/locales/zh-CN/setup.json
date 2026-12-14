@@ -1,20 +1,7 @@
 {
   "progress": "首次使用",
-  "accountStep": "账号",
-  "keyStep": "模型密钥",
   "projectStep": "第一个项目",
   "skipped": "已跳过",
-  "accountTitle": "创建账号",
-  "accountIntro": "邮箱只用作登录这台电脑上的墨台。这里填写的内容都不会发到外面。",
-  "accountCreated": "账号已经创建，请用刚才填写的邮箱和密码登录。",
-  "passwordRecovery": "如果忘记密码，请使用启动器的重置密码功能。",
-  "missingToken": "请关闭这个页面，再启动一次墨台。墨台会打开可以创建账号的页面。如果直接运行服务端，请用 {{command}} 创建账号。",
-  "interfaceLanguage": "界面语言",
-  "displayName": "显示名称",
-  "passwordHint": "至少 10 个字符",
-  "confirmation": "确认密码",
-  "confirmationHint": "再输入一次密码",
-  "passwordMismatch": "请再次输入相同的密码。",
   "keyTitle": "添加模型密钥",
   "keyIntro": "模型密钥加密后保存在墨台的数据库中。主密钥是用来解密它们的密钥。同时持有主密钥和数据库的人可以读取模型密钥。如果主密钥丢失，重新填写模型密钥即可，稿子不受影响。",
   "next": "下一步",
@@ -25,8 +12,6 @@
   "keyNotReady": "未就绪",
   "keyTestFailedHelp": "两档都未通过。可以继续写作，稍后再检查密钥或模型。",
   "noModelKey": "还没有模型密钥",
-  "resume": "继续首次设置",
-  "dismiss": "关闭提示",
   "projectIntro": "可以从空白脉络开始，也可以导入已有的项目包。",
   "projectName": "项目名称",
   "writingLanguage": "写作语言",
@@ -34,5 +19,6 @@
   "createProject": "创建项目",
   "import": "导入项目包",
   "importHelp": "选择从墨台导出的项目包。",
-  "projectFile": "项目包"
+  "projectFile": "项目包",
+  "continue": "继续"
 }

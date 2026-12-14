@@ -1,3 +1,4 @@
+import { openSmokeSession } from "./support/smoke-session";
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
@@ -14,21 +15,12 @@ test("reviews and exports a book, and keeps layout edits when a scene moves", as
   page,
 }) => {
   test.setTimeout(150_000);
-  const email = process.env.INKSTAGE_SMOKE_EMAIL;
-  const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-  if (!email || !password) throw new Error("Smoke account unavailable.");
+  await expect(await openSmokeSession(page)).toBeOK();
+
   await expect(
-    await page.request.post("/api/auth/login", {
-      data: { email: email.replace("@", "+book@"), password },
+    await page.request.put("/api/local/settings/locale", {
+      data: { locale: "zh-CN" },
     }),
-  ).toBeOK();
-  await expect(
-    await page.request.post("/api/auth/password", {
-      data: { current_password: password, new_password: password + "-book" },
-    }),
-  ).toBeOK();
-  await expect(
-    await page.request.patch("/api/me", { data: { locale: "zh-CN" } }),
   ).toBeOK();
   const created = await page.request.post("/api/projects", {
     data: { name: "水边的灯塔", writing_language: "zh-CN" },

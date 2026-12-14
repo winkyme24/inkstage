@@ -8,7 +8,6 @@ import json
 import locale
 import os
 import re
-import secrets
 import shutil
 import socket
 import sqlite3
@@ -230,8 +229,7 @@ class Installation:
             port = listener.getsockname()[1]
         self.origin = f"http://127.0.0.1:{port}"
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        self.password = secrets.token_urlsafe(20)
-        self.email = "author@example.test"
+        self.session_key = ""
         self.env = {
             name: value
             for name, value in os.environ.items()
@@ -250,6 +248,8 @@ class Installation:
 
     def request(self, path: str, data: dict | None = None, cookie: str = ""):
         headers = {"Origin": self.origin, "Cookie": cookie}
+        if cookie:
+            headers["X-Inkstage-Session-Key"] = self.session_key
         payload = None
         if data is not None:
             payload = json.dumps(data).encode()
@@ -285,6 +285,7 @@ class Installation:
             {
                 "Origin": self.origin,
                 "Cookie": cookie,
+                "X-Inkstage-Session-Key": self.session_key,
                 "Content-Type": f"multipart/form-data; boundary={boundary}",
             },
         )
@@ -349,18 +350,19 @@ class Installation:
         output = log.read_text(locale.getpreferredencoding(False), errors="replace")
         raise RuntimeError(f"Package startup timed out or exited: {output}")
 
-    def signup(
-        self, instance: dict, *, account_only: bool = False
-    ) -> tuple[str, str | None]:
+    def browser_url(self) -> str:
         connection, _ = self.handoff.accept()
         with connection, connection.makefile("rb") as stream:
             connection.settimeout(5)
             url = stream.read(4096).decode("ascii")
         parsed = urlsplit(url)
-        assert parsed.netloc == urlsplit(self.origin).netloc and parsed.path == "/setup"
+        assert parsed.netloc == urlsplit(self.origin).netloc and parsed.path == "/"
         digest = hashlib.sha256(parsed.fragment.encode("ascii")).hexdigest()
-        assert [self.origin, "/setup", digest] in self.browser_records()
-        assert parsed.fragment == "token=" + instance["setup_token"]
+        assert [self.origin, "/", digest] in self.browser_records()
+        assert parsed.fragment.startswith("token=")
+        return url
+
+    def first_run(self, *, owner_only: bool = False) -> tuple[str, str | None]:
         script = (
             Path(__file__).resolve().parents[2]
             / "web/scripts/windows-package-setup.mjs"
@@ -369,10 +371,8 @@ class Installation:
             ["node", str(script)],
             input=json.dumps(
                 {
-                    "url": url,
-                    "email": self.email,
-                    "password": self.password,
-                    "accountOnly": account_only,
+                    "url": self.browser_url(),
+                    "ownerOnly": owner_only,
                 }
             ),
             encoding="utf-8",
@@ -380,13 +380,14 @@ class Installation:
             check=True,
             timeout=TIMEOUT,
         )
-        account = json.loads(result.stdout)
-        return account["id"], account["project"]
+        owner = json.loads(result.stdout)
+        return owner["id"], owner["project"]
 
-    def login(self) -> str:
-        data = {"email": self.email, "password": self.password}
-        with self.request("/api/auth/login", data) as response:
+    def open_session(self) -> str:
+        token = urlsplit(self.browser_url()).fragment.removeprefix("token=")
+        with self.request("/api/local/session", {"token": token}) as response:
             assert response.status == 200
+            self.session_key = json.load(response)["session_key"]
             return response.headers["Set-Cookie"].split(";")[0]
 
     def backup_from_picker(self, program: Path, folder: Path | None = None) -> str:
@@ -478,14 +479,13 @@ class Installation:
 
 
 def verify_setup_page(installation: Installation, instance: dict) -> None:
-    assert instance["setup_token"], "The new home has no setup token."
+    assert "setup_token" not in instance and "token" not in instance
     origin, path, digest = installation.browser_records()[-1]
     assert origin == installation.origin, "The browser received the wrong origin."
-    assert path == "/setup", "The browser did not receive the setup path."
-    expected = hashlib.sha256(f"token={instance['setup_token']}".encode()).hexdigest()
-    assert digest == expected, "The browser did not receive the current setup token."
-    assert installation.json("/api/meta")["setup_required"] is True
-    with installation.request("/setup") as response:
+    assert path == "/", "The browser did not receive the home page."
+    assert digest != hashlib.sha256(b"").hexdigest(), "No browser handoff fragment."
+    assert installation.json("/api/meta")["network_password"] is False
+    with installation.request("/") as response:
         assert response.headers.get_content_type() == "text/html"
         page = response.read().decode()
     assert '<div id="root">' in page
@@ -705,9 +705,8 @@ def migration_fixture(program: Path) -> tuple[str, str]:
         if "revision" in assignments:
             previous[assignments["revision"]] = (assignments["down_revision"], file)
     (head,) = set(previous) - {parent for parent, _ in previous.values()}
-    old_revision, removed = previous[head]
+    old_revision, _ = previous[head]
     assert old_revision
-    removed.unlink()
     build_file = program / BUILD
     version, revision = build_file.read_text(encoding="utf-8").splitlines()
     # Distinct full build IDs, with the same on-disk prefix in separate test folders.
@@ -716,7 +715,6 @@ def migration_fixture(program: Path) -> tuple[str, str]:
     manifest = runtime / METADATA
     metadata = json.loads(manifest.read_bytes())
     metadata["build_id"] = old_build
-    del metadata["files"][removed.relative_to(runtime).as_posix()]
     manifest.write_text(json.dumps(metadata), encoding="utf-8")
     write_wrappers(program, runtime)
     return old_revision, head
@@ -801,18 +799,18 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             assert duplicate.wait(timeout=TIMEOUT) == 0
             assert primary.poll() is None and len(fresh.browser_records()) == 2
             first, second = fresh.browser_records()
-            assert first == second
+            assert first[:2] == second[:2] and first[2] != second[2]
             assert json.loads(fresh.lock.read_bytes())["pid"] == instance["pid"]
             fresh.console(instance["pid"], "mode")
             assert fresh.json("/api/health")["status"] == "ok"
             version = fresh.json("/api/meta")["version"]
 
             setup_marker = fresh.home / "config/setup-completed"
-            assert not setup_marker.exists()
-            owner, project = fresh.signup(instance)
+            assert setup_marker.is_file()
+            owner, project = fresh.first_run()
             assert setup_marker.is_file()
             assert project is not None
-            cookie = fresh.login()
+            cookie = fresh.open_session()
             word_text = "A brass bell rang beside the river."
             word = word_sample(word_text)
             verify_manuscript(fresh, project, cookie, word, word_text)
@@ -834,8 +832,10 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             ) == ("interrupted",)
 
             restarted, next_instance, _ = fresh.start(current)
-            assert fresh.json("/api/meta")["setup_required"] is False
-            assert fresh.json("/api/auth/me", cookie=fresh.login())["id"] == owner
+            restarted_cookie = fresh.open_session()
+            assert (
+                fresh.json("/api/current-user", cookie=restarted_cookie)["id"] == owner
+            )
             backup_dir = fresh.scratch / "备份 copies"
             backup_dir.mkdir()
             cancellation = fresh.backup_from_picker(current)
@@ -848,7 +848,7 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             fresh.json(
                 "/api/projects",
                 {"name": "Later", "writing_language": "en"},
-                cookie=fresh.login(),
+                cookie=restarted_cookie,
             )
             assert fresh.entry(current, RESET, "--help").wait(timeout=TIMEOUT) == 0
             assert fresh.entry(current, PROXY, "--help").wait(timeout=TIMEOUT) == 0
@@ -876,16 +876,26 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
                 or "另一个版本的墨台还开着" in warning
             )
             assert old_process.poll() is None and len(upgrade.browser_records()) == 1
-            # This fixture pairs the current code with the previous schema.
-            # Account setup works there, but project creation uses new columns.
-            old_owner, _ = upgrade.signup(old_instance, account_only=True)
+            old_owner, _ = upgrade.first_run(owner_only=True)
             upgrade.stop(old_process, old_instance["pid"])
+            # Build a pre-0024 database after checking the separate package build.
+            with sqlite3.connect(upgrade.database) as connection:
+                connection.executescript(
+                    "ALTER TABLE sessions DROP COLUMN key_hash;"
+                    "ALTER TABLE users DROP COLUMN local_installation_id;"
+                    "ALTER TABLE users DROP COLUMN local_network_enabled;"
+                    "ALTER TABLE users DROP COLUMN local_onboarded;"
+                )
+                connection.execute(
+                    "UPDATE alembic_version SET version_num = ?", (old_revision,)
+                )
             assert row(upgrade.database, "SELECT version_num FROM alembic_version") == (
                 old_revision,
             )
             new_process, new_instance, _ = upgrade.start(current)
             assert (
-                upgrade.json("/api/auth/me", cookie=upgrade.login())["id"] == old_owner
+                upgrade.json("/api/current-user", cookie=upgrade.open_session())["id"]
+                == old_owner
             )
             assert row(upgrade.database, "SELECT version_num FROM alembic_version") == (
                 head_revision,

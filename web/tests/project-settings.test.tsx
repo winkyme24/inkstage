@@ -496,15 +496,15 @@ it("sign-out lists project settings still waiting for the author's save", async 
       write();
       return HttpResponse.json(original);
     }),
-    http.post(
-      url("/api/auth/logout"),
+    http.delete(
+      url("/api/local/session"),
       () => new HttpResponse(null, { status: 204 }),
     ),
   );
   await renderWithProviders({ path });
   const theme = await screen.findByRole("textbox", { name: "Theme" });
   fireEvent.change(theme, { target: { value: "A garden in winter" } });
-  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  await userEvent.click(screen.getByRole("button", { name: "Close session" }));
   const dialog = within(
     await screen.findByRole("dialog", {
       name: "Some drafts are still unsaved",

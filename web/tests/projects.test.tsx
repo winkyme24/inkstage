@@ -195,7 +195,7 @@ it("keeps the author on the account page if a pending create finishes after they
   );
   await waitFor(() => expect(started).toHaveBeenCalledOnce());
   act(leave);
-  await screen.findByRole("heading", { name: "Account" });
+  await screen.findByRole("heading", { name: "Settings" });
   await act(async () => {
     const response = new Promise<void>((resolve) => {
       function received() {
@@ -207,7 +207,7 @@ it("keeps the author on the account page if a pending create finishes after they
     finish();
     await response;
   });
-  expect(screen.getByRole("heading", { name: "Account" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Settings" })).toBeVisible();
 });
 
 it("renames only the name, deletes, forgets the remembered project and restores it", async () => {
@@ -550,15 +550,12 @@ it("applies account language only on a successful save and reuses the password r
   let accept = false;
   const patch = vi.fn();
   server.use(
-    http.patch<PathParams, DefaultBodyType, DefaultBodyType>(
-      url("/api/me"),
+    http.put<PathParams, DefaultBodyType, DefaultBodyType>(
+      url("/api/local/settings/locale"),
       async ({ request }) => {
         patch(await request.json());
         return accept
-          ? HttpResponse.json<components["schemas"]["UserOutput"]>({
-              ...account,
-              locale: "zh-CN",
-            })
+          ? new HttpResponse(null, { status: 204 })
           : error(500, "internal_error", "Could not save language");
       },
     ),
@@ -582,12 +579,12 @@ it("applies account language only on a successful save and reuses the password r
   accept = true;
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(language.language).toBe("zh-CN"));
-  expect(await screen.findByRole("heading", { name: "账号" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "设置" })).toBeVisible();
   expect(select).toHaveFocus();
   expect(patch).toHaveBeenLastCalledWith({ locale: "zh-CN" });
   await accessible(container);
-  await user.click(screen.getByRole("link", { name: "修改密码" }));
+  await user.click(screen.getByRole("link", { name: "启动密码" }));
   expect(
-    await screen.findByRole("heading", { name: "修改密码" }),
+    await screen.findByRole("heading", { name: "启动密码" }),
   ).toBeVisible();
 });

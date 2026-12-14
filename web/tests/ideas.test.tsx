@@ -589,8 +589,8 @@ it.each(["discard", "leave"])(
         write(await request.json());
         return HttpResponse.json(current);
       }),
-      http.post(
-        url("/api/auth/logout"),
+      http.delete(
+        url("/api/local/session"),
         () => new HttpResponse(null, { status: 204 }),
       ),
     );
@@ -613,7 +613,7 @@ it.each(["discard", "leave"])(
     }
     current = { ...current, text: "A newer sentence from a second window." };
     await userEvent.click(
-      await screen.findByRole("button", { name: "Sign out" }),
+      await screen.findByRole("button", { name: "Close session" }),
     );
     const store = await getDraftStore();
     const scope = {

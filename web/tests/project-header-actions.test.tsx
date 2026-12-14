@@ -64,7 +64,7 @@ it("renders ordered actions with project context and isolates a broken action", 
     first,
     second,
   ]);
-  expect(banner.getByRole("button", { name: "Sign out" })).toBeVisible();
+  expect(banner.getByRole("button", { name: "Close session" })).toBeVisible();
   expect(onCaughtError).toHaveBeenCalledOnce();
 });
 

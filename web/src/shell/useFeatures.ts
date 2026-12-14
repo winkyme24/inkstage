@@ -20,7 +20,9 @@ export function useSessionFeatures(api: Api, user: SessionUser | null) {
     navigationEntries().some(({ feature }) => feature) ||
     shellRoutes().some(({ feature }) => feature);
   const userId = user?.id;
-  const canDiscover = Boolean(user && !user.must_change_password && registered);
+  const canDiscover = Boolean(
+    user && !user.password_change_required && registered,
+  );
   const cache = useQueryClient();
   const { data } = useQuery({
     queryKey: ["extension-features", userId],
@@ -56,5 +58,5 @@ export function useSessionFeatures(api: Api, user: SessionUser | null) {
     return () => window.removeEventListener("focus", onFocus);
   }, [cache, canDiscover, data, userId]);
 
-  return user && !user.must_change_password ? (data ?? empty) : empty;
+  return user && !user.password_change_required ? (data ?? empty) : empty;
 }

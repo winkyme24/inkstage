@@ -1,63 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { AccountHeader } from "../../shell/AppFrame";
+import { useApi } from "../../shell/api-context";
 import { registerSetupRoute } from "../../shell/routes";
 import type { SetupScreenProps } from "../../shell/routes";
 import { useSignedInUser } from "../../shell/user-context";
 import paper from "../../shell/AuthScreen.module.css";
-import { AccountStep } from "./AccountStep";
 import { KeyStep } from "./KeyStep";
 import type { KeyProgress } from "./KeyStep";
 import { ProjectStep } from "./ProjectStep";
 import { useModelsAvailable, useProjectsAvailable } from "./availability";
+import { useSetupForm } from "./useSetupForm";
 import styles from "./Setup.module.css";
 
-type Step = "account" | "key" | "project";
-const steps = ["account", "key", "project"] as const;
-const markers = ["①", "②", "③"];
-
-function Progress({
-  step,
-  keyProgress,
-}: {
-  step?: Step;
-  keyProgress: KeyProgress;
-}) {
-  const { t } = useTranslation();
-  const labels = [
-    t("setup:accountStep"),
-    t("setup:keyStep"),
-    t("setup:projectStep"),
-  ];
-  const current = step ? steps.indexOf(step) : -1;
-  return (
-    <ol
-      className={styles.progress}
-      aria-label={t("setup:progress")}
-      role="list"
-    >
-      {steps.map((item, index) => (
-        <li key={item} aria-current={item === step ? "step" : undefined}>
-          <span aria-hidden="true">
-            {index < current && (item !== "key" || keyProgress === "ready")
-              ? "✓"
-              : markers[index]}
-          </span>{" "}
-          {labels[index]}
-          {item === "key" && index < current && keyProgress === "skipped" && (
-            <small>{t("setup:skipped")}</small>
-          )}
-          {item === "key" && index < current && keyProgress === "not-ready" && (
-            <small>{t("setup:keyNotReady")}</small>
-          )}
-        </li>
-      ))}
-    </ol>
-  );
-}
+type Step = "language" | "key" | "project";
+const steps = ["language", "key", "project"] as const;
 
 function AccountHint({ fallback }: { fallback: string }) {
   const { t } = useTranslation();
@@ -66,97 +26,80 @@ function AccountHint({ fallback }: { fallback: string }) {
   return keysAvailable.data === false ? t("setup:noModelKey") : fallback;
 }
 
-function SetupOffer({ dismiss }: { dismiss: () => void }) {
-  const { t } = useTranslation();
-  const user = useSignedInUser();
+function SetupScreen({ user, finish }: SetupScreenProps) {
+  const { t, i18n } = useTranslation();
+  const api = useApi();
+  const navigate = useNavigate();
+  const form = useSetupForm();
   const key = useModelsAvailable(user.id);
   const project = useProjectsAvailable(user.id);
-  if (key.data !== false && project.data !== false) return null;
-  return (
-    <aside className={styles.offer} aria-label={t("setup:progress")}>
-      <Link to="/setup">{t("setup:resume")}</Link>
-      <button type="button" className={styles.quiet} onClick={dismiss}>
-        {t("setup:dismiss")}
-      </button>
-    </aside>
-  );
-}
-
-function SetupScreen({
-  user,
-  token,
-  accountReady,
-  returnToSignIn,
-  dismissOffer,
-}: SetupScreenProps) {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const key = useModelsAvailable(user?.id);
-  const project = useProjectsAvailable(user?.id);
-  const [active, setActive] = useState<Step>();
+  const [step, setStep] = useState<Step>(user.first_run ? "language" : "key");
   const [keyProgress, setKeyProgress] = useState<KeyProgress>();
   const title = useRef<HTMLHeadingElement>(null);
-  const step = user
-    ? (active ?? (key.data === false ? "key" : "project"))
-    : "account";
-  const failure = key.error ?? project.error;
-  const unavailable =
-    user && !active && failure instanceof ApiError ? failure : undefined;
-  const waiting = Boolean(
-    user && !active && !unavailable && (key.isPending || project.isPending),
-  );
-  const loadingOrFailed = waiting || Boolean(unavailable);
+  const error = key.error ?? project.error;
+  const waiting = key.isPending || project.isPending;
+  const names = {
+    language: t("projects:account.language"),
+    key: t("setup:keyTitle"),
+    project: t("setup:projectStep"),
+  };
   useEffect(() => {
-    if (
-      user &&
-      !active &&
-      !loadingOrFailed &&
-      (key.data === false || project.data === false)
-    ) {
-      setActive(step);
-    }
-  }, [user, active, loadingOrFailed, key.data, project.data, step]);
-  useEffect(() => {
-    if (step !== "key" || loadingOrFailed) title.current?.focus();
-  }, [step, loadingOrFailed]);
-  if (user && !active && key.data === true && project.data === true)
-    return <Navigate to="/projects" replace />;
+    if (step !== "key") title.current?.focus();
+  }, [step]);
 
-  const heading = loadingOrFailed
-    ? t("setup:progress")
-    : step === "account"
-      ? t("setup:accountTitle")
-      : step === "key"
-        ? t("setup:keyTitle")
-        : t("setup:projectStep");
-  const description =
-    step === "account"
-      ? t("setup:accountIntro")
-      : step === "key"
-        ? t("setup:keyIntro")
-        : t("setup:projectIntro");
+  async function chooseLanguage(values: FormData) {
+    const locale = values.get("locale") === "zh-CN" ? "zh-CN" : "en";
+    await api.PUT("/api/local/settings/locale", { body: { locale } });
+    await i18n.changeLanguage(locale);
+    setStep(key.data ? "project" : "key");
+  }
+
+  async function openProjects() {
+    await finish();
+    void navigate("/projects", { replace: true });
+  }
+
   return (
     <>
       <AccountHeader>
-        <Progress
-          step={loadingOrFailed ? undefined : step}
-          keyProgress={keyProgress ?? (key.data ? "ready" : "not-ready")}
-        />
+        <ol
+          className={styles.progress}
+          aria-label={t("setup:progress")}
+          role="list"
+        >
+          {steps.map((item) => (
+            <li key={item} aria-current={item === step ? "step" : undefined}>
+              {names[item]}
+              {item === "key" &&
+                step === "project" &&
+                keyProgress === "skipped" && (
+                  <small>{t("setup:skipped")}</small>
+                )}
+              {item === "key" &&
+                step === "project" &&
+                keyProgress === "not-ready" && (
+                  <small>{t("setup:keyNotReady")}</small>
+                )}
+            </li>
+          ))}
+        </ol>
       </AccountHeader>
       <main id="main" className={paper.setup}>
         <section className={paper.panel}>
           <div className={paper.intro}>
             <h1 className={styles.heading} ref={title} tabIndex={-1}>
-              {heading}
+              {names[step]}
             </h1>
-            {!loadingOrFailed && <p>{description}</p>}
-            {step === "account" && <p>{t("setup:passwordRecovery")}</p>}
+            {step === "key" && <p>{t("setup:keyIntro")}</p>}
+            {step === "project" && !project.data && (
+              <p>{t("setup:projectIntro")}</p>
+            )}
             <img className={paper.art} src="/assets/lighthouse.svg" alt="" />
           </div>
           <div className={styles.content}>
-            {unavailable ? (
+            {error instanceof ApiError ? (
               <ErrorState
-                message={unavailable.message}
+                message={error.message}
                 heading="h2"
                 retry={() => {
                   if (key.isError) void key.refetch();
@@ -165,29 +108,52 @@ function SetupScreen({
               />
             ) : waiting ? (
               <LoadingState />
-            ) : !user ? (
-              <AccountStep
-                token={token}
-                returnToSignIn={returnToSignIn}
-                accountReady={async (account) => {
-                  setActive("key");
-                  await accountReady(account);
-                }}
-              />
+            ) : step === "language" ? (
+              <form
+                className={styles.fields}
+                onSubmit={form.submit(chooseLanguage)}
+              >
+                <select
+                  name="locale"
+                  aria-label={names.language}
+                  defaultValue={i18n.language === "zh-CN" ? "zh-CN" : "en"}
+                >
+                  <option value="zh-CN" lang="zh-CN">
+                    {t("projects:languages.zh-CN", { lng: "zh-CN" })}
+                  </option>
+                  <option value="en" lang="en">
+                    {t("projects:languages.en", { lng: "en" })}
+                  </option>
+                </select>
+                {form.error && <p role="alert">{form.error.message}</p>}
+                <button
+                  type="submit"
+                  className={styles.primary}
+                  disabled={form.busy}
+                >
+                  {t("setup:continue")}
+                </button>
+              </form>
             ) : step === "key" ? (
               <KeyStep
                 next={(status) => {
                   setKeyProgress(status);
-                  if (project.data) {
-                    dismissOffer();
-                    void navigate("/projects", { replace: true });
-                  } else {
-                    setActive("project");
-                  }
+                  setStep("project");
                 }}
               />
+            ) : project.data ? (
+              <form onSubmit={form.submit(openProjects)}>
+                {form.error && <p role="alert">{form.error.message}</p>}
+                <button
+                  type="submit"
+                  className={styles.primary}
+                  disabled={form.busy}
+                >
+                  {t("setup:continue")}
+                </button>
+              </form>
             ) : (
-              <ProjectStep finish={dismissOffer} />
+              <ProjectStep finish={finish} />
             )}
           </div>
         </section>
@@ -196,9 +162,4 @@ function SetupScreen({
   );
 }
 
-registerSetupRoute({
-  path: "/setup",
-  Screen: SetupScreen,
-  Offer: SetupOffer,
-  AccountHint,
-});
+registerSetupRoute({ path: "/setup", Screen: SetupScreen, AccountHint });

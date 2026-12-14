@@ -1,20 +1,7 @@
 {
   "progress": "First-run setup",
-  "accountStep": "Account",
-  "keyStep": "Model key",
   "projectStep": "First project",
   "skipped": "Skipped",
-  "accountTitle": "Create your account",
-  "accountIntro": "Your email is only your sign-in name on this computer. Nothing you enter here is sent out.",
-  "accountCreated": "Your account is already set up. Sign in with the email address and password you just entered.",
-  "passwordRecovery": "If you forget your password, use the launcher’s reset-password command.",
-  "missingToken": "Close this page and start Inkstage again. It will open the page where you can create your account. If you run the server without the launcher, use {{command}} to create the account.",
-  "interfaceLanguage": "Interface language",
-  "displayName": "Display name",
-  "passwordHint": "At least 10 characters",
-  "confirmation": "Confirm password",
-  "confirmationHint": "Enter your password again",
-  "passwordMismatch": "Enter the same password again.",
   "keyTitle": "Add a model key",
   "keyIntro": "Inkstage encrypts model keys in its database. The master key is the secret that unlocks them. Anyone with both the database and the master key can read them. If you lose the master key, enter your model keys again. Your writing stays as it was.",
   "next": "Next",
@@ -25,8 +12,6 @@
   "keyNotReady": "Not ready",
   "keyTestFailedHelp": "Neither tier passed. You can keep writing and fix the key or models later.",
   "noModelKey": "No model key yet",
-  "resume": "Continue first-run setup",
-  "dismiss": "Dismiss",
   "projectIntro": "Start with an empty outline or import an existing project file.",
   "projectName": "Project name",
   "writingLanguage": "Writing language",
@@ -34,5 +19,6 @@
   "createProject": "Create project",
   "import": "Import project file",
   "importHelp": "Choose a project file exported from Inkstage.",
-  "projectFile": "Project file"
+  "projectFile": "Project file",
+  "continue": "Continue"
 }

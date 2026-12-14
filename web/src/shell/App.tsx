@@ -15,6 +15,7 @@ import {
 import { createApi } from "../api/client";
 import { ApiError } from "../api/errors";
 import type { components } from "../api/schema";
+import { saveSessionKey } from "../api/session-key";
 import { Dialog } from "../shared/Dialog";
 import { getDraftStore } from "../shared/draft-store";
 import type { Draft } from "../shared/draft-store";
@@ -28,8 +29,7 @@ import {
 } from "../shared/RegionStates";
 import { WarningMark } from "../shared/WarningMark";
 import { AccountHeader, AppFrame } from "./AppFrame";
-import { AuthScreen } from "./AuthScreen";
-import { readSessionUser } from "./email-session";
+import { AuthScreen, PasswordSettingsScreen } from "./AuthScreen";
 import { Notices } from "./Notices";
 import { ProjectScope } from "./ProjectScope";
 import { RenderBoundary } from "./RenderBoundary";
@@ -258,7 +258,6 @@ function Shell({
   }
 
   function changeSession(nextUser: SessionUser | null) {
-    if (nextUser || identity.current) setSetupCompleted(false);
     session.current?.abort();
     session.current = new AbortController();
     cache.clear();
@@ -287,7 +286,7 @@ function Shell({
           const current = identity.current;
           if (current) {
             rememberAddress(current.id);
-            const restricted = { ...current, must_change_password: true };
+            const restricted = { ...current, password_change_required: true };
             identity.current = restricted;
             setUser(restricted);
           }
@@ -308,15 +307,18 @@ function Shell({
     api,
     ready && !originMismatch && !startupError ? user : null,
   );
-  const [setupCompleted, setSetupCompleted] = useState(false);
-  const [, setSetupLinkVersion] = useState(0);
-  const [dismissedSetupFor, setDismissedSetupFor] = useState<string>();
+  const [challenge, setChallenge] = useState<string>();
+  const [storageUnavailable, setStorageUnavailable] = useState(false);
+  const exchange = useRef<{
+    token: string;
+    result: Promise<components["schemas"]["SessionOutput"] | undefined>;
+  }>(undefined);
 
   useEffect(
     () =>
-      watchSetupToken(setupToken, () =>
-        setSetupLinkVersion((value) => value + 1),
-      ),
+      watchSetupToken(setupToken, () => {
+        setAttempt((value) => value + 1);
+      }),
     [setupToken],
   );
 
@@ -332,29 +334,74 @@ function Shell({
         });
         if (signal.aborted) return;
         setMeta(metadata);
-        if (!metadata?.setup_required) {
-          if (
-            setupToken.current &&
-            routePath(currentLocation.current.pathname) === "/setup"
-          )
-            setSetupCompleted(true);
-          setupToken.current = undefined;
+        const probe = createApi(language, () => {});
+        let account = await probe.GET("/api/current-user", { signal }).then(
+          ({ data }) => data,
+          (failure: unknown) => {
+            if (
+              failure instanceof ApiError &&
+              failure.code === "auth.authentication_required"
+            )
+              return undefined;
+            throw failure;
+          },
+        );
+        if (signal.aborted) return;
+        const token = setupToken.current;
+        if (!account && token) {
+          if (exchange.current?.token !== token) {
+            exchange.current = {
+              token,
+              result: probe
+                .POST("/api/local/session", { body: { token } })
+                .then(({ data }) => data),
+            };
+          }
+          const handoff = await exchange.current.result;
+          if (signal.aborted) return;
+          if (handoff?.challenge) setChallenge(handoff.challenge);
+          if (handoff?.session_key) {
+            if (saveSessionKey(handoff.session_key))
+              account = (await probe.GET("/api/current-user", { signal })).data;
+            else setStorageUnavailable(true);
+          }
         }
-        const data = await readSessionUser(api, signal);
-        if (signal.aborted || !data) return;
-        await language.changeLanguage(data.locale);
+        if (signal.aborted) return;
+        if (!account) {
+          if (identity.current) changeSession(null);
+          return;
+        }
+        if (!account.first_run) await language.changeLanguage(account.locale);
         if (!signal.aborted) {
-          if (data.must_change_password) rememberAddress(data.id);
-          identity.current = data;
-          setUser(data);
+          if (account.password_change_required) rememberAddress(account.id);
+          else if (
+            address.current?.userId &&
+            address.current.userId !== account.id
+          ) {
+            address.current = undefined;
+            void navigate(sessionHome(account.id), { replace: true });
+          }
+          identity.current = account;
+          setUser(account);
         }
       } catch (failure) {
         if (signal.aborted) return;
         if (!(failure instanceof ApiError)) throw failure;
-        if (failure.code !== "auth.authentication_required")
+        if (failure.code === "auth.origin_not_allowed") {
+          setOriginMismatch(true);
+        } else if (
+          ![
+            "auth.authentication_required",
+            "auth.local_token_invalid",
+          ].includes(failure.code)
+        )
           setStartupError(failure);
       } finally {
-        if (!signal.aborted) setReady(true);
+        if (!signal.aborted) {
+          setupToken.current = undefined;
+          exchange.current = undefined;
+          setReady(true);
+        }
       }
     }
 
@@ -365,33 +412,38 @@ function Shell({
   useEffect(() => {
     if (
       user &&
-      !user.must_change_password &&
+      !user.password_change_required &&
       !publicPaths.has(routePath(location.pathname))
     ) {
       address.current = undefined;
     }
   }, [user, location.pathname]);
 
-  async function signIn(email: string, password: string) {
-    const { data } = await api.POST("/api/auth/login", {
-      body: { email, password },
-    });
-    if (data) {
-      const remembered = address.current;
-      address.current =
-        remembered && (!remembered.userId || remembered.userId === data.id)
-          ? { ...remembered, userId: data.id }
-          : undefined;
-      await language.changeLanguage(data.locale);
-      changeSession(data);
+  async function unlock(password: string) {
+    try {
+      const { data } = await api.POST("/api/local/session/password", {
+        body: { password, challenge },
+      });
+      if (data?.session_key) {
+        if (saveSessionKey(data.session_key)) setAttempt((value) => value + 1);
+        else setStorageUnavailable(true);
+      }
+      setChallenge(undefined);
+    } catch (failure) {
+      if (
+        !(failure instanceof ApiError) ||
+        failure.code !== "auth.local_token_invalid"
+      )
+        throw failure;
+      setChallenge(undefined);
     }
   }
 
   async function changePassword(
     current_password: string,
-    new_password: string,
+    new_password: string | null,
   ) {
-    await api.POST("/api/auth/password", {
+    await api.PUT("/api/local/password", {
       body: { current_password, new_password },
     });
     const current = identity.current;
@@ -401,59 +453,29 @@ function Shell({
         ? address.current.path
         : sessionHome(current.id);
     address.current = undefined;
-    const unrestricted = { ...current, must_change_password: false };
+    const unrestricted = { ...current, password_change_required: false };
     identity.current = unrestricted;
     setUser(unrestricted);
     void navigate(destination, { replace: true });
   }
 
   async function completeSignOut() {
-    await api.POST("/api/auth/logout");
+    await api.DELETE("/api/local/session");
+    saveSessionKey(null);
     address.current = undefined;
     changeSession(null);
     void language.changeLanguage(initialLocale);
-    void navigate("/login", { replace: true });
+    void navigate("/", { replace: true });
   }
 
-  async function accountReady(account: SessionUser) {
-    setupToken.current = undefined;
-    await language.changeLanguage(account.locale);
-    changeSession(account);
-  }
-
-  async function returnToSignIn() {
-    const { data: metadata } = await api.GET("/api/meta", {
-      cache: "no-store",
-    });
-    if (metadata?.setup_required) {
-      setupToken.current = undefined;
-      setMeta(metadata);
-      return;
-    }
-    try {
-      const probe = createApi(
-        language,
-        () => {},
-        undefined,
-        () => session.current!.signal,
-      );
-      const account = await readSessionUser(probe);
-      if (account) {
-        await accountReady(account);
-        setMeta(metadata);
-        return;
-      }
-    } catch (error) {
-      if (
-        !(error instanceof ApiError) ||
-        error.code !== "auth.authentication_required"
-      )
-        throw error;
-    }
-    setupToken.current = undefined;
-    setMeta(metadata);
-    setSetupCompleted(true);
-    void navigate("/login", { replace: true });
+  async function finishSetup() {
+    const current = identity.current;
+    if (!current?.first_run) return;
+    await api.POST("/api/local/setup-complete");
+    if (identity.current !== current) return;
+    const finished = { ...current, first_run: false };
+    identity.current = finished;
+    setUser(finished);
   }
 
   async function signOut() {
@@ -516,14 +538,14 @@ function Shell({
         </Main>
       );
 
-    if (user?.must_change_password) {
+    if (user?.password_change_required) {
       return pathname === "/password" ? (
         <>
           <AccountHeader />
           <Main flush>
             <AuthScreen
               key="forced"
-              mode="password"
+              mode="forced"
               submit={changePassword}
               signOut={<SignOut perform={signOut} />}
             />
@@ -535,53 +557,34 @@ function Shell({
     }
 
     const setup = setupRoute();
-    const setupRequired = meta?.setup_required;
-    if (setup && pathname === setup.path && (user || setupRequired)) {
+    if (setup && user && pathname === setup.path) {
       return (
         <UserContext.Provider value={user}>
           <RenderBoundary>
-            <setup.Screen
-              user={user}
-              token={setupToken}
-              accountReady={accountReady}
-              returnToSignIn={returnToSignIn}
-              dismissOffer={() => setDismissedSetupFor(user?.id)}
-            />
+            <setup.Screen user={user} finish={finishSetup} />
           </RenderBoundary>
         </UserContext.Provider>
       );
     }
 
-    if (!user) {
-      if (setupRequired) {
-        return pathname === "/setup" ? (
-          <Main>
-            <EmptyState
-              title={t("shell:setup")}
-              description={t("shell:setupHelp")}
-            />
-          </Main>
-        ) : (
-          <Navigate replace to="/setup" />
-        );
-      }
-
-      return pathname === "/login" ? (
+    if (!user)
+      return (
         <>
           <AccountHeader />
           <Main flush>
             <AuthScreen
-              mode="login"
-              submit={signIn}
-              sessionEnded={Boolean(address.current?.userId)}
-              setupCompleted={setupCompleted}
+              mode={
+                !storageUnavailable && (challenge || meta?.network_password)
+                  ? "unlock"
+                  : "shortcut"
+              }
+              submit={unlock}
             />
           </Main>
         </>
-      ) : (
-        <Navigate replace to="/login" />
       );
-    }
+
+    if (setup && user.first_run) return <Navigate replace to="/setup" />;
 
     if (pathname !== "/password" && publicPaths.has(pathname)) {
       const destination =
@@ -596,7 +599,7 @@ function Shell({
       pathname === "/password" ? pathname : screenPattern(pathname);
     const content =
       pathname === "/password" ? (
-        <AuthScreen mode="password" submit={changePassword} />
+        <PasswordSettingsScreen submit={changePassword} />
       ) : (
         <RegisteredScreen pattern={pattern} />
       );
@@ -624,11 +627,6 @@ function Shell({
             )
           }
         >
-          {setup &&
-            dismissedSetupFor !== user?.id &&
-            pathname === "/projects" && (
-              <setup.Offer dismiss={() => setDismissedSetupFor(user?.id)} />
-            )}
           <Main pattern={pattern} flush={pathname === "/password"}>
             {region}
           </Main>
@@ -745,7 +743,9 @@ function Shell({
       )}
       <Notices
         notices={
-          user && !user.must_change_password && !originMismatch ? notices : []
+          user && !user.password_change_required && !originMismatch
+            ? notices
+            : []
         }
         dismiss={dismissNotice}
         undo={(notice) => void undoNotice(notice)}

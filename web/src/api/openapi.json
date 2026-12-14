@@ -1570,6 +1570,11 @@
             "title": "Display Name",
             "type": "string"
           },
+          "first_run": {
+            "default": false,
+            "title": "First Run",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1577,6 +1582,11 @@
           },
           "locale": {
             "$ref": "#/components/schemas/Locale"
+          },
+          "password_change_required": {
+            "default": false,
+            "title": "Password Change Required",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2813,6 +2823,22 @@
           "outline_runs"
         ],
         "type": "string"
+      },
+      "ExchangeInput": {
+        "properties": {
+          "token": {
+            "maxLength": 43,
+            "minLength": 43,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "ExchangeInput",
+        "type": "object"
       },
       "ExplanatoryText": {
         "maxLength": 4000,
@@ -4896,12 +4922,47 @@
         "pattern": "^new:(0|[1-9][0-9]*)$",
         "type": "string"
       },
+      "LocalSettings": {
+        "properties": {
+          "network_enabled": {
+            "title": "Network Enabled",
+            "type": "boolean"
+          },
+          "password_change_required": {
+            "title": "Password Change Required",
+            "type": "boolean"
+          },
+          "password_set": {
+            "title": "Password Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "password_set",
+          "password_change_required",
+          "network_enabled"
+        ],
+        "title": "LocalSettings",
+        "type": "object"
+      },
       "Locale": {
         "enum": [
           "en",
           "zh-CN"
         ],
         "type": "string"
+      },
+      "LocaleChange": {
+        "properties": {
+          "locale": {
+            "$ref": "#/components/schemas/Locale"
+          }
+        },
+        "required": [
+          "locale"
+        ],
+        "title": "LocaleChange",
+        "type": "object"
       },
       "Locked": {
         "properties": {
@@ -4920,27 +4981,6 @@
           "reason"
         ],
         "title": "Locked",
-        "type": "object"
-      },
-      "LoginInput": {
-        "properties": {
-          "email": {
-            "maxLength": 254,
-            "minLength": 3,
-            "title": "Email",
-            "type": "string"
-          },
-          "password": {
-            "maxLength": 1024,
-            "title": "Password",
-            "type": "string"
-          }
-        },
-        "required": [
-          "email",
-          "password"
-        ],
-        "title": "LoginInput",
         "type": "object"
       },
       "ManuscriptEncoding": {
@@ -5183,6 +5223,10 @@
           "default_locale": {
             "$ref": "#/components/schemas/Locale"
           },
+          "network_password": {
+            "title": "Network Password",
+            "type": "boolean"
+          },
           "official_prices_as_of": {
             "anyOf": [
               {
@@ -5206,10 +5250,6 @@
             ],
             "title": "Public Url"
           },
-          "setup_required": {
-            "title": "Setup Required",
-            "type": "boolean"
-          },
           "supported_locales": {
             "items": {
               "$ref": "#/components/schemas/Locale"
@@ -5224,7 +5264,7 @@
         },
         "required": [
           "version",
-          "setup_required",
+          "network_password",
           "public_url",
           "supported_locales",
           "default_locale"
@@ -6437,25 +6477,39 @@
         "title": "OutputReport",
         "type": "object"
       },
-      "PasswordInput": {
+      "PasswordChange": {
         "properties": {
           "current_password": {
-            "maxLength": 1024,
-            "title": "Current Password",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 1024,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Password"
           },
           "new_password": {
-            "maxLength": 1024,
-            "minLength": 10,
-            "title": "New Password",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 1024,
+                "minLength": 10,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Password"
           }
         },
-        "required": [
-          "current_password",
-          "new_password"
-        ],
-        "title": "PasswordInput",
+        "title": "PasswordChange",
         "type": "object"
       },
       "PendingCallStatus": {
@@ -6844,35 +6898,6 @@
           }
         },
         "title": "PresetTierModels",
-        "type": "object"
-      },
-      "ProfileInput": {
-        "additionalProperties": false,
-        "properties": {
-          "display_name": {
-            "anyOf": [
-              {
-                "maxLength": 120,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Display Name"
-          },
-          "locale": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Locale"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "title": "ProfileInput",
         "type": "object"
       },
       "ProjectCreate": {
@@ -7439,16 +7464,6 @@
           "medium",
           "low"
         ],
-        "type": "string"
-      },
-      "Role": {
-        "enum": [
-          "admin",
-          "super_admin",
-          "operator",
-          "user"
-        ],
-        "title": "Role",
         "type": "string"
       },
       "RuleText": {
@@ -9679,42 +9694,37 @@
         "minLength": 1,
         "type": "string"
       },
-      "SetupInput": {
+      "SessionOutput": {
         "properties": {
-          "display_name": {
-            "maxLength": 120,
-            "title": "Display Name",
-            "type": "string"
+          "challenge": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Challenge"
           },
-          "email": {
-            "maxLength": 254,
-            "minLength": 3,
-            "title": "Email",
-            "type": "string"
+          "password_change_required": {
+            "default": false,
+            "title": "Password Change Required",
+            "type": "boolean"
           },
-          "locale": {
-            "$ref": "#/components/schemas/Locale"
-          },
-          "password": {
-            "maxLength": 1024,
-            "minLength": 10,
-            "title": "Password",
-            "type": "string"
-          },
-          "token": {
-            "minLength": 1,
-            "title": "Token",
-            "type": "string"
+          "session_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Key"
           }
         },
-        "required": [
-          "email",
-          "password",
-          "token",
-          "display_name",
-          "locale"
-        ],
-        "title": "SetupInput",
+        "title": "SessionOutput",
         "type": "object"
       },
       "ShortNote": {
@@ -10353,6 +10363,36 @@
         ],
         "type": "string"
       },
+      "UnlockInput": {
+        "properties": {
+          "challenge": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "pattern": "^[a-zA-Z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Challenge"
+          },
+          "password": {
+            "format": "password",
+            "maxLength": 1024,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "UnlockInput",
+        "type": "object"
+      },
       "Usage": {
         "properties": {
           "token_cache_read": {
@@ -10813,43 +10853,6 @@
           "cost_usd"
         ],
         "title": "UsageLine",
-        "type": "object"
-      },
-      "UserOutput": {
-        "properties": {
-          "display_name": {
-            "title": "Display Name",
-            "type": "string"
-          },
-          "email": {
-            "title": "Email",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "locale": {
-            "$ref": "#/components/schemas/Locale"
-          },
-          "must_change_password": {
-            "title": "Must Change Password",
-            "type": "boolean"
-          },
-          "role": {
-            "$ref": "#/components/schemas/Role"
-          }
-        },
-        "required": [
-          "id",
-          "email",
-          "display_name",
-          "role",
-          "locale",
-          "must_change_password"
-        ],
-        "title": "UserOutput",
         "type": "object"
       },
       "ValidationError": {
@@ -11397,104 +11400,6 @@
         "summary": "List Tools"
       }
     },
-    "/api/auth/login": {
-      "post": {
-        "operationId": "login_api_auth_login_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LoginInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserOutput"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Login"
-      }
-    },
-    "/api/auth/logout": {
-      "post": {
-        "operationId": "logout_api_auth_logout_post",
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Logout"
-      }
-    },
-    "/api/auth/me": {
-      "get": {
-        "operationId": "me_api_auth_me_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserOutput"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Me"
-      }
-    },
-    "/api/auth/password": {
-      "post": {
-        "operationId": "change_password_api_auth_password_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PasswordInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Change Password"
-      }
-    },
     "/api/current-user": {
       "get": {
         "operationId": "current_user_api_current_user_get",
@@ -11603,14 +11508,14 @@
         "summary": "Health"
       }
     },
-    "/api/me": {
-      "patch": {
-        "operationId": "update_profile_api_me_patch",
+    "/api/local/password": {
+      "put": {
+        "operationId": "change_password_api_local_password_put",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProfileInput"
+                "$ref": "#/components/schemas/PasswordChange"
               }
             }
           },
@@ -11621,7 +11526,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserOutput"
+                  "$ref": "#/components/schemas/LocalSettings"
                 }
               }
             },
@@ -11638,7 +11543,152 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Update Profile"
+        "summary": "Change Password"
+      }
+    },
+    "/api/local/session": {
+      "delete": {
+        "operationId": "close_session_api_local_session_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Close Session"
+      },
+      "post": {
+        "operationId": "exchange_api_local_session_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExchangeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exchange"
+      }
+    },
+    "/api/local/session/password": {
+      "post": {
+        "operationId": "unlock_api_local_session_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlockInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unlock"
+      }
+    },
+    "/api/local/settings": {
+      "get": {
+        "operationId": "local_settings_api_local_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Local Settings"
+      }
+    },
+    "/api/local/settings/locale": {
+      "put": {
+        "operationId": "change_locale_api_local_settings_locale_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocaleChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Locale"
+      }
+    },
+    "/api/local/setup-complete": {
+      "post": {
+        "operationId": "complete_setup_api_local_setup_complete_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Complete Setup"
       }
     },
     "/api/me/credentials": {
@@ -17562,44 +17612,6 @@
           }
         },
         "summary": "Put Writing"
-      }
-    },
-    "/api/setup": {
-      "post": {
-        "operationId": "setup_api_setup_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetupInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserOutput"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Setup"
       }
     }
   }

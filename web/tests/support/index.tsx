@@ -19,12 +19,16 @@ export const account = {
   display_name: "Test Writer",
   role: "user",
   locale: "en",
-  must_change_password: false,
-} satisfies components["schemas"]["UserOutput"];
+  password_change_required: false,
+  first_run: false,
+} satisfies components["schemas"]["CurrentUserOutput"] & {
+  email: string;
+  role: string;
+};
 
 export const meta = {
   version: "0.1.0",
-  setup_required: false,
+  network_password: false,
   public_url: "http://127.0.0.1:8765",
   supported_locales: ["en", "zh-CN"],
   default_locale: "en",

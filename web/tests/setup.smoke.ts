@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { components } from "../src/api/schema";
 import { enter, tabTo } from "./support/smoke-keyboard";
+import { smokeLaunchUrl } from "./support/smoke-session";
 
 test.use({ locale: "zh-CN", viewport: { width: 1920, height: 1080 } });
 
@@ -10,12 +11,9 @@ test("starts in an empty installation and creates the first outline node", async
   page,
 }) => {
   const origin = process.env.INKSTAGE_SETUP_SMOKE_ORIGIN;
-  const token = process.env.INKSTAGE_SETUP_SMOKE_TOKEN;
-  const email = "xiao.cen@example.test";
-  const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-  if (!origin || !token || !password)
-    throw new Error("First-run smoke fixtures are unavailable.");
-  const headers = { Origin: origin };
+  if (!origin) throw new Error("First-run smoke server is unavailable.");
+  const launch = await smokeLaunchUrl(page.request, origin);
+  const token = new URL(launch).hash.slice("#token=".length);
   const output = process.env.INKSTAGE_SETUP_SCREENSHOTS;
   if (output) await mkdir(output, { recursive: true });
 
@@ -24,12 +22,8 @@ test("starts in an empty installation and creates the first outline node", async
   }
 
   async function chooseInterface(locale: "en" | "zh-CN", heading: string) {
-    const response = await page.request.patch(origin + "/api/me", {
-      headers,
-      data: { locale },
-    });
-    expect(response.status()).toBe(200);
-    await page.reload();
+    await page.getByRole("combobox").selectOption(locale);
+    await page.getByRole("button", { name: /^(继续|Continue)$/u }).click();
     await expect(
       page.getByRole("heading", { name: heading, exact: true }),
     ).toBeVisible();
@@ -55,16 +49,11 @@ test("starts in an empty installation and creates the first outline node", async
       await route.continue();
     }
   });
-  const initialMeta = await page.request.get(origin + "/api/meta");
-  expect((await initialMeta.json()).setup_required).toBe(true);
-  await page.goto(origin + "/setup");
-  const heading = page.getByRole("heading", { name: "创建账号" });
+  await page.goto(launch);
+  const heading = page.getByRole("heading", { name: "界面语言" });
   await expect(heading).toBeFocused();
   await expect(heading).toHaveCSS("outline-style", "none");
-  await page.evaluate((value) => {
-    location.hash = "token=" + encodeURIComponent(value);
-  }, token);
-  await expect(page.getByLabel("邮箱")).toBeVisible();
+  await expect(page.getByLabel("界面语言")).toBeVisible();
   expect(new URL(page.url()).hash).toBe("");
   expect(
     await page.evaluate(
@@ -75,41 +64,19 @@ test("starts in an empty installation and creates the first outline node", async
       token,
     ),
   ).toBe(false);
-  await tabTo(page, page.getByLabel("邮箱"));
-  await page.keyboard.type(email);
-  await tabTo(page, page.getByLabel("显示名称"));
-  await page.keyboard.insertText("小岑");
-  await capture("zh-account");
-  if (output) {
-    await page.setViewportSize({ width: 1366, height: 768 });
-    await capture("zh-account-1366");
-    await page.getByLabel("界面语言").selectOption("en");
-    await expect(
-      page.getByRole("heading", { name: "Create your account" }),
-    ).toBeVisible();
-    await capture("en-account");
-    await page.setViewportSize({ width: 1920, height: 1080 });
-    await capture("en-account-wide");
-    await page.getByLabel("Interface language").selectOption("zh-CN");
-    await page.setViewportSize({ width: 1920, height: 1080 });
-  }
-  await tabTo(page, page.getByLabel("密码", { exact: true }));
-  await page.keyboard.type(password);
-  await tabTo(page, page.getByLabel("确认密码"));
-  await page.keyboard.type(password);
-  await page.keyboard.press("Enter");
-  await expect(
-    page.getByRole("heading", { name: "添加模型密钥" }),
-  ).toBeVisible();
-  const authenticated = await page.request.get(origin + "/api/auth/me");
+  await capture("zh-interface-language");
+  await chooseInterface("zh-CN", "添加模型密钥");
+  const key = await page.evaluate(() =>
+    localStorage.getItem("inkstage:session-key"),
+  );
+  expect(key).toBeTruthy();
+  const headers = { Origin: origin, "X-Inkstage-Session-Key": key! };
+  const authenticated = await page.request.get(origin + "/api/current-user", {
+    headers,
+  });
   expect(authenticated.status()).toBe(200);
   if (output) {
     await page.setViewportSize({ width: 1366, height: 768 });
-    await chooseInterface("en", "Add a model key");
-    await capture("en-model-key");
-    await page.setViewportSize({ width: 1920, height: 1080 });
-    await capture("en-model-key-wide");
-    await chooseInterface("zh-CN", "添加模型密钥");
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.getByLabel("服务").selectOption("openai_compatible");
     await page.getByLabel("接口地址").fill("https://127.0.0.1:9/v1");
@@ -157,7 +124,9 @@ test("starts in an empty installation and creates the first outline node", async
     await capture("zh-model-results-1366");
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.unroute(endpoint);
-    const credentials = await page.request.get(origin + "/api/me/credentials");
+    const credentials = await page.request.get(origin + "/api/me/credentials", {
+      headers,
+    });
     const [fixture] =
       (await credentials.json()) as components["schemas"]["CredentialOutput"][];
     expect(fixture?.id).toBeTruthy();
@@ -167,6 +136,7 @@ test("starts in an empty installation and creates the first outline node", async
       }),
     ).toBeOK();
     await page.reload();
+    await chooseInterface("zh-CN", "添加模型密钥");
   }
   await expect(page.getByLabel("服务")).toBeFocused();
   await enter(page, page.getByRole("button", { name: "先跳过" }));

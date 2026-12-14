@@ -1,3 +1,4 @@
+import { openSmokeSession } from "./support/smoke-session";
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
@@ -20,21 +21,12 @@ test("revises and continues against exact bases while preserving the draft", asy
   test.setTimeout(180_000);
   page.setDefaultTimeout(20_000);
   await page.setViewportSize({ width: 1366, height: 768 });
-  const email = process.env.INKSTAGE_SMOKE_EMAIL;
-  const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-  if (!email || !password) throw new Error("Smoke account was not configured.");
+  await expect(await openSmokeSession(page)).toBeOK();
+
   await expect(
-    await page.request.post("/api/auth/login", {
-      data: { email: email.replace("@", "+scene-revise@"), password },
+    await page.request.put("/api/local/settings/locale", {
+      data: { locale: "zh-CN" },
     }),
-  ).toBeOK();
-  await expect(
-    await page.request.post("/api/auth/password", {
-      data: { current_password: password, new_password: password + "-revise" },
-    }),
-  ).toBeOK();
-  await expect(
-    await page.request.patch("/api/me", { data: { locale: "zh-CN" } }),
   ).toBeOK();
   await expect(
     await page.request.post("/api/me/credentials", {

@@ -1,3 +1,4 @@
+import { openSmokeSession } from "./support/smoke-session";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,15 +12,10 @@ import { test } from "./support/smoke";
 const screenshotDirectory = process.env.INKSTAGE_TRANSFER_SCREENSHOTS;
 
 async function signIn(page: Page, locale: "en" | "zh-CN") {
-  const email = process.env.INKSTAGE_SMOKE_EMAIL;
-  const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-  if (!email || !password) throw new Error("Smoke account was not configured.");
+  expect(await openSmokeSession(page)).toBeOK();
   expect(
-    await page.request.post("/api/auth/login", {
-      data: { email, password },
-    }),
+    await page.request.put("/api/local/settings/locale", { data: { locale } }),
   ).toBeOK();
-  expect(await page.request.patch("/api/me", { data: { locale } })).toBeOK();
 }
 
 async function snapshot(page: Page, filename: string) {
@@ -373,10 +369,9 @@ test("reports a card that disappeared and redirects an ended session before down
   await expect(page.getByText(en.cardsUnavailable)).toBeVisible();
   await page.getByRole("combobox", { name: en.scope }).selectOption("project");
   await page.getByRole("combobox", { name: en.format }).selectOption("bundle");
-  await page.request.post("/api/auth/logout");
+  await page.request.delete("/api/local/session");
   await page.getByRole("button", { name: en.downloadBundle }).click();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(
-    page.getByText("Your sign-in has ended. Sign in again to continue."),
+    page.getByRole("heading", { name: "Open Inkstage from its shortcut" }),
   ).toBeVisible();
 });

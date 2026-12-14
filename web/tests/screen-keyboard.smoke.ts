@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 import type { components } from "../src/api/schema";
 import { test } from "./support/smoke";
 import { enter, tabTo } from "./support/smoke-keyboard";
+import { openSmokeSession } from "./support/smoke-session";
 
 type Schema = components["schemas"];
 
@@ -9,16 +10,12 @@ test("reaches the author screens by keyboard and keeps focus through editing", a
   page,
 }) => {
   test.setTimeout(150_000);
-  const email = process.env.INKSTAGE_SMOKE_EMAIL;
-  const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-  if (!email || !password) throw new Error("Smoke account unavailable.");
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.goto("/login");
-  await tabTo(page, page.getByRole("textbox", { name: "Email" }));
-  await page.keyboard.type(email);
-  await tabTo(page, page.getByLabel("Password", { exact: true }));
-  await page.keyboard.type(password);
-  await enter(page, page.getByRole("button", { name: "Sign in" }));
+  await openSmokeSession(page);
+  await page.request.put("/api/local/settings/locale", {
+    data: { locale: "en" },
+  });
+  await page.goto("/projects");
   await expect(page).toHaveURL(/\/projects$/u);
 
   const created = await page.request.post("/api/projects", {
@@ -272,7 +269,7 @@ test("reaches the author screens by keyboard and keeps focus through editing", a
   await tabTo(page, page.getByRole("button", { name: "Previous month" }));
   await enter(page, link("/me/account"));
   await expect(
-    page.getByRole("heading", { name: "Account", exact: true }),
+    page.getByRole("heading", { name: "Settings", exact: true }),
   ).toBeVisible();
   await enter(page, link("/projects"));
   await tabTo(

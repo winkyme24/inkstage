@@ -1,3 +1,4 @@
+import { openSmokeSession } from "./support/smoke-session";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
@@ -96,18 +97,12 @@ for (const locale of ["en", "zh-CN"] as const) {
     test(`edits project settings and rules on SQLite at ${size}`, async ({
       page,
     }) => {
-      const email = process.env.INKSTAGE_SMOKE_EMAIL;
-      const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-      if (!email || !password)
-        throw new Error("Smoke account was not configured.");
       const words = labels[locale];
+      await expect(await openSmokeSession(page)).toBeOK();
       await expect(
-        await page.request.post("/api/auth/login", {
-          data: { email, password },
+        await page.request.put("/api/local/settings/locale", {
+          data: { locale },
         }),
-      ).toBeOK();
-      await expect(
-        await page.request.patch("/api/me", { data: { locale } }),
       ).toBeOK();
       let projectId: string | undefined;
       try {
@@ -222,7 +217,9 @@ for (const locale of ["en", "zh-CN"] as const) {
         await restore.press("Enter");
         await expect(restore).toBeHidden();
       } finally {
-        await page.request.patch("/api/me", { data: { locale: "en" } });
+        await page.request.put("/api/local/settings/locale", {
+          data: { locale: "en" },
+        });
         if (projectId) {
           await expect(
             await page.request.delete(`/api/projects/${projectId}`),

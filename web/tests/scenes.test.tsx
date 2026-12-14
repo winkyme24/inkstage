@@ -349,7 +349,7 @@ it("asks before signing out and keeps the plan unsaved", async () => {
   const logout = vi.fn(() => new HttpResponse(null, { status: 204 }));
   server.use(
     http.patch(`${endpoint}/${scene.id}`, save),
-    http.post(url("/api/auth/logout"), logout),
+    http.delete(url("/api/local/session"), logout),
   );
   const user = userEvent.setup();
   await renderWithProviders({ path: `${route}/${scene.id}` });
@@ -359,7 +359,7 @@ it("asks before signing out and keeps the plan unsaved", async () => {
   fireEvent.change(notes, {
     target: { value: "Leave this for another evening." },
   });
-  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await user.click(screen.getByRole("button", { name: "Close session" }));
   const dialog = await screen.findByRole("dialog", {
     name: "Some drafts are still unsaved",
   });

@@ -1,3 +1,4 @@
+import { openSmokeSession } from "./support/smoke-session";
 import { expect } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,24 +13,12 @@ test("reuses a matched figure, writes a hidden field and follows a finding", asy
   page,
 }) => {
   test.setTimeout(150_000);
-  const email = process.env.INKSTAGE_SMOKE_EMAIL;
-  const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-  if (!email || !password) throw new Error("Smoke account unavailable.");
+  await expect(await openSmokeSession(page)).toBeOK();
+
   await expect(
-    await page.request.post("/api/auth/login", {
-      data: { email: email.replace("@", "+help-cards@"), password },
+    await page.request.put("/api/local/settings/locale", {
+      data: { locale: "zh-CN" },
     }),
-  ).toBeOK();
-  await expect(
-    await page.request.post("/api/auth/password", {
-      data: {
-        current_password: password,
-        new_password: password + "-help-cards",
-      },
-    }),
-  ).toBeOK();
-  await expect(
-    await page.request.patch("/api/me", { data: { locale: "zh-CN" } }),
   ).toBeOK();
   await expect(
     await page.request.post("/api/me/credentials", {
