@@ -94,40 +94,155 @@ An extension's routes act for the signed-in user on that user's own data. Roles 
 
 ## 3. Who pays for a call (`Payer`)
 
-Not built. Designed here, built when work on the hosted service starts (section 8, step 3). It joins the `Extension` protocol then, with a new `EXTENSION_API` number.
+> 中文摘要：付费方（payer）是密钥的另一个来源，也是记账的地方。核心自带的 `own_keys` 行为不变。操作开始时定下付费方，中途不换。核心在开始前算出预估：预期值和一个真正的上限；会预占的付费方按上限预占，核心在每次调用发出前再核对一次，超出上限的调用不会发出。付费方的记账与核心的记录写在同一个事务里，所以崩溃后不会多扣也不会漏结。付费方拿不到任何正文。部署可以不提供 `own_keys`，这时密钥相关的接口和页面都不存在。
 
-Today every model call is paid with one of the user's own credentials. A payer is another source of credentials and a place to account for what was spent.
+Not built. Tasks Y1–Y3 of section 15 build it. It joins the `Extension` protocol as `payers()` with `EXTENSION_API` 3.
 
-- The core has one built-in payer, `own_keys`, with today's behaviour unchanged.
-- The **payer of an action is chosen when the action starts and never changes** during it. There is no failover from one payer to another in the middle of an action. `actions` gains a `payer` column (text, default `own_keys`).
-- Which payer an action uses: the user's stored preference among the payers available to them; the request may name one explicitly. If the chosen payer refuses (for example no balance), the action fails with that payer's error; the core does not fall back silently, because that would spend the user's own key without their choosing it.
+Today every model call is paid with one of the user's own credentials. A payer is another source of credentials and a place to account for what was spent. The core has one built-in payer, `own_keys`. **Nothing about `own_keys` changes**: the same routes, caps, budgets, records, responses and screens. Every difference below applies to other payers only.
+
+### 3.1 Choosing a payer
+
+- `actions` gains `payer` (text, not null, default `own_keys`). **It is set when the action is created and never changes.** There is no failover from one payer to another.
+- A request that starts an action may name a payer. When it names none: the only payer available to the user; else `own_keys` if it is available; else the first registered one. The core stores no preference; the client remembers the choice.
+- If the chosen payer refuses, the action is not created and the request fails with that payer's error. The core never falls back, because that would spend from a source the user did not choose.
+- `GET /api/payers` lists the payers available to the current user: `id`, `unit`, `reserves`. The personal edition answers `own_keys` alone. This is a fact about the deployment, not a feature state; a payer's balance never appears in a core response.
+
+### 3.2 The interface
 
 ```python
 class Payer(Protocol):
-    id: str
-    async def available(self, user: UUID) -> bool: ...
-    async def open(self, user: UUID, action_id: UUID, estimate: Estimate) -> None: ...
-        # may refuse with an AppError (e.g. insufficient balance). Called before the first model call.
-    async def pairs(self, user: UUID, capability: Capability, tier: Tier, role: str | None) -> list[Pair]: ...
-    async def credential(self, user: UUID, pair: Pair) -> ProviderCredential | Unavailable: ...
-    async def spent(self, user: UUID, action_id: UUID, events: list[UsageEvent]) -> None: ...
-        # called after each model call's usage is recorded by the core
-    async def close(self, user: UUID, action_id: UUID, outcome: ActionOutcome) -> None: ...
-        # called once, also for failed and interrupted actions (by the reaper)
+    id: str                  # "x.{name}.{id}"; "own_keys" is the core's
+    unit: str                # code of the unit it charges in; "usd" for own_keys
+    reserves: bool           # opens with the ceiling and refuses what it cannot cover
+    replaces_own_keys: bool  # section 3.7
+
+    async def available(self, session, user: UUID) -> bool: ...
+    async def slots(self, session, user: UUID) -> Sequence[Slot]: ...
+    async def credential(self, user: UUID, slot: Slot, model: str) -> ProviderCredential | Unavailable: ...
+    def quote(self, estimate: Estimate) -> Quote: ...
+    async def open(self, session, user: UUID, action_id: UUID, estimate: Estimate) -> None: ...
+    async def settled(self, session, user: UUID, action_id: UUID, call: CallRecord) -> None: ...
+    async def close(self, session, user: UUID, action_id: UUID, outcome: ActionOutcome) -> None: ...
+    async def amounts(self, session, user: UUID, action_ids: Sequence[UUID]) -> Mapping[UUID, Amount]: ...
 ```
 
-Rules, which the core's side of the interface must honour whatever a payer does:
+- `Slot(ref, provider, tier_models)` is one place calls can be sent from. `ref` is a short label that is not a secret (at most 64 characters); it is stored on the call record. For `own_keys` a slot is a credential row and also carries its id.
+- `Quote(unit, low, high, ceiling)` and `Amount(unit, value)` are decimal strings in the payer's unit. `quote` is pure: no I/O.
+- `CallRecord`: call id, attempt number, provider, model, slot `ref`, role, status, error class, the usage counts per unit (or none when unknown), the cost in nano-USD at the catalogue price (or none), the call's ceiling, and whether the reported usage went over it.
+- `ActionOutcome`: final status, the known cost, and the number of calls whose cost is unknown.
 
-- The router, adapters, retry rules, IP pinning and metering stay in the core and are the same for every payer (`AGENTS.md` rule 2). A payer supplies credentials; it never makes a provider call itself.
-- **A payer never receives prompt or response text.** It receives the estimate (token and unit counts) and usage events (counts and cost).
-- The core always writes its own usage records, for every payer, in nano-USD at the catalogue price, with unknown cost kept as unknown. What a payer charges its user is the payer's own ledger and is never written into core usage tables.
-- A credential returned by a payer is used for that call only and is never stored, logged or returned by any API.
-- `Estimate` is an upper bound from `max_tokens` and the context size, labelled approximate. The core computes it; it is also what the UI shows before an action starts.
-- `close` is called exactly once for every action that `open` accepted, also when the server restarts in the middle of one.
+**When each method is called, and inside which transaction:**
 
-A deployment's payer may declare that `own_keys` is not offered there. The core then leaves out the key screens and routes; this is settled when the payer is built.
+| Method | Called | Transaction |
+| --- | --- | --- |
+| `available`, `slots`, `amounts` | when listing payers, resolving a route, showing usage | the caller's read |
+| `credential` | just before each attempt | none; it answers from memory |
+| `open` | once, when the action is created | the one that inserts the action row |
+| `settled` | once per call attempt that was dispatched | the one that writes the call record and removes the pending row, also when recovery settles an abandoned attempt |
+| `close` | once, when the action ends | the one that sets the action's final status, also at start-up recovery |
 
-To re-check against the router when this is cut: the router has since gained per-credential spending caps, the pending-call record written before a request is sent, and estimates for scene writing. The protocol above predates them.
+Because the payer's rows and the core's rows commit together, an accepted `open` always has its action, every recorded attempt has been reported exactly once, and every ended action has been closed exactly once. A crash leaves either both sides or neither.
+
+What a payer must do in return:
+
+- In `open`, `settled` and `close` it uses only the session it is given, writes only its own tables, makes no network call and does not wait. A payer whose ledger lives elsewhere writes an outbox row here and sends it later.
+- Only `open` may refuse, with an `AppError` under the extension's prefix. If `settled` or `close` raises, the core rolls back that payer's part alone (a savepoint), commits its own record, sets `actions.payer_error`, and logs the error class. The payer repairs such actions from the core's records in its `startup`.
+- Recovery at start-up runs before `startup(core)`. A payer's methods must therefore work as soon as the extension is loaded.
+- `open` takes whatever lock it needs on the user so that two requests cannot reserve the same balance (section 7, rule 8). The core creates the action in the same transaction, after `open` returns.
+
+What the core guarantees whatever a payer does:
+
+- The router, adapters, failover rules, address checks, the pending record and metering are the core's and are the same for every payer (`AGENTS.md` rule 2). A payer supplies credentials; it never calls a provider.
+- **A payer never receives prompt or response text**, only the estimate and the call records.
+- The core writes its own call and usage records for every payer, in nano-USD at the catalogue price, with unknown kept unknown. What a payer charges is the payer's ledger and never enters core tables.
+- A credential from a payer is used for one attempt and is never stored, logged or returned. Its `base_url` passes the same checks as a user's (`AGENTS.md` rule 6).
+
+### 3.3 Routing under a payer
+
+The router asks the action's payer for slots and builds candidate pairs from them with today's rules: a slot's own tier models first, then the catalogue's candidates for the role and tier (`models.yaml` stays the one source). Output limits, `needs_output_tokens`, the pending record and the failover rule are unchanged.
+
+| | `own_keys` | another payer |
+| --- | --- | --- |
+| Monthly cap of a credential | checked before each call, as today | does not exist |
+| A rejected key | the credential row becomes `invalid` | the payer sees the error class in `settled` |
+| `model_calls.credential_id`, same in `model_call_pending` | set | null; `credential_ref` holds the slot's `ref` |
+| A pair with no catalogue price for one of the four units | used; cost unknown | skipped when the payer reserves: no ceiling can be computed |
+| A model whose billed output can exceed `max_tokens` (marked in `models.yaml`) | used | skipped when the payer reserves |
+| A named credential and model (playground, key test) | allowed | refused |
+
+Both tables get the constraint that one of `credential_id` and `credential_ref` is set.
+
+### 3.4 Estimate
+
+One entry for the core's operations and for an extension's:
+
+```python
+estimate(session, user, payer_id, calls: Sequence[PlannedCall]) -> Estimate
+PlannedCall(capability, tier, role, input_bytes, messages, max_tokens, expected: Expected | None)
+```
+
+A caller that has built its requests uses `PlannedCall.of(tier, role, request, expected)`; an extension names its own capability, tier, role and output cap. `Estimate` holds, per call and in total, the token bounds and the ceiling in nano-USD, an expected range in nano-USD when measurements exist, and the candidate pairs it was computed for. It is what `quote` turns into the payer's unit, what `open` receives and what the screen shows before the action starts.
+
+**The ceiling is a real upper bound, built from three facts and enforced by a fourth.**
+
+1. **The calls are listed before the action starts.** The plan is fixed when the action is created.
+2. **Input.** Tokens of a call are at most the UTF-8 bytes of everything sent (system, messages, the JSON schema) plus a fixed allowance per message for framing, set per adapter. This holds for byte-level tokenisers. The core cannot verify it for a model behind a compatible endpoint: the operator of a reserving payer vouches for each model it offers, and the rule on over-reporting below covers a wrong claim. Input is priced at the dearest input unit of the pair (cache write where the pair has it).
+3. **Output.** At most `max_tokens`, lowered to the pair's output limit, at the output price.
+4. **The guard.** A call's ceiling is the largest such amount over the candidate pairs; the action's ceiling is their sum, stored in `actions.ceiling_nusd`. Before every attempt, in the transaction that writes the pending record, the core computes the ceiling of the request actually being sent and refuses it with `ai.ceiling_reached` unless the settled cost of the action, plus the ceilings of its calls under way and of its calls of unknown cost, plus this one, stays within the action's ceiling. An extra call, a context that grew after the estimate, or a failed attempt that still reported usage therefore cannot take an action over what was reserved.
+
+`actions.ceiling_nusd` is null for `own_keys`, and the guard does not run for it.
+
+What can still break the bound, and what happens: a provider that reports more than facts 2 and 3 allow. The core records what was reported, marks the call record as over its ceiling, logs the ids, and the guard stops the action's later calls. The payer sees the real numbers and decides who bears the difference. A call whose usage is unknown is reported with no counts and with its ceiling; the payer decides what to charge.
+
+**Expected value.** A range from the measured sizes of earlier calls of the same tool, as scene estimates do today. With no measurements there is none, and the screen shows the ceiling alone.
+
+**Every operation that calls a model:**
+
+| Operation | Calls | Input fixed | Output cap | Ceiling today |
+| --- | --- | --- | --- | --- |
+| Outline tools (`arrange`, `import_outline`, `free_question`, `bridge`, `justify`, `ground_emotion`, `enrich_cast`, `stress_test`, `flesh_out`) | 1 | when the run executes | the tool's `max_tokens` | **no**: see below |
+| Scene approaches | 1 | at the request | the tool's cap | yes |
+| Scene write | one per approach chosen, fixed at the request | at the request | the tool's cap, each | yes |
+| Scene revise | 1 | at the request | quoted from the text's length, per pair | yes |
+| Scene continue | 1 | at the request | the tool's cap | yes |
+| Screenplay adaptation | one per scene kept after the preview | at the request | quoted per scene | yes |
+| Playground, key test | 1, named credential | — | from the request | `own_keys` only |
+| An extension's operation | as it declares | as it declares | as it declares | yes, through the same entry |
+
+"Yes" means the inputs to the computation exist when the action is created; the computation itself is new for all of them, since today's estimates are measured ranges and not bounds.
+
+What is missing, and how task Y2 fills it:
+
+- **Outline tools assemble their context only when the run executes.** Y2 assembles it once more when the run is requested, to size it. The guard covers any change between the two.
+- **Outline tools show no expected value.** Their runs already store a measurement; Y2 reads it through the same code as the scene tools.
+- **`models.yaml` cannot say that a model's billed output may exceed `max_tokens`.** Y2 adds the mark of section 3.3.
+
+### 3.5 Caps and budgets
+
+- A credential's monthly cap belongs to the credential, so to `own_keys`.
+- **The per-scene budget applies only when the action's payer does not reserve.** A reserving payer has already admitted the action for its ceiling; asking the author to confirm a budget in dollars as well would be a second gate in another unit. Scene spend, the monthly summary and every dollar total count `own_keys` actions only.
+- The rules of `AGENTS.md` rule 7 on known, unknown and under-way costs hold for those dollar totals unchanged.
+
+### 3.6 What the user sees
+
+- Before an action: for `own_keys`, today's fields, unchanged. For another payer the response carries `quote` (`unit`, `low`, `high`, `ceiling`) in place of the dollar fields.
+- Usage: token counts are shown for every action. For an action of another payer the dollar fields are absent and `amount` (`unit`, `value`) comes from `amounts`; an action the payer does not answer for shows no amount.
+- The unit's name and any wording about it are the payer's messages (`x.{name}.…`). The core has no word for any unit but the dollar.
+
+### 3.7 A deployment without `own_keys`
+
+If an installed payer sets `replaces_own_keys`, the core does not register `own_keys` at start-up. Then:
+
+- the credential routes, the playground route and the model-preset route are not mounted, and are absent from that server's OpenAPI;
+- `GET /api/payers` does not list `own_keys`, and from that alone the shell leaves out the key screens, the playground and the key step of first run;
+- tool readiness is computed for the payer the request would use;
+- the credential tables stay in the schema, empty. Migrations do not differ between deployments.
+
+### 3.8 Left out
+
+- **A stored preference among payers.** The request names the payer (section 3.1).
+- **A report of usage per user without content.** A payer keeps its own ledger from `settled` and does not need it. An operator's report does, but which accounts exist belongs to the identity extension, and the account pieces are being removed here (task P3). It is a small core service with no route — sums per user and month, no project or call ids — to be cut as its own task when the first consumer is designed (section 8, step 4).
+- **Capabilities other than text.** `PlannedCall` names a capability so that image and audio calls can be planned later; their bounds are designed with their adapters.
 
 ## 4. Output modules
 
@@ -180,8 +295,8 @@ Owner's decision, 2026-12-13: organisations are not built now, and nothing in ow
 
 1. **Loader and surface.** Sections 2, 5, 10, 11, 12 and 13, as tasks E1–E3 of section 14. E1 is merged.
 2. **Clearing the boundary**: tasks P1–P5 of `personal-edition.md` section 8 (the identity interface, opening without sign-in, removing roles and account management, the page about the web edition, one migration baseline).
-3. **Payer** — refactor the router's credential selection behind `Payer`, with `own_keys` as the only payer and no behaviour change; `actions.payer`; `Estimate`. Needed before the web edition can serve anyone. Architect final review (model layer).
-4. **What the first extensions ask of the core**: the router's `avoid`; a slot on the scene screen; the registries of section 4 when a module needs them.
+3. **Payer** — section 3, as tasks Y1–Y3 of section 15: the router behind `Payer` with `own_keys` unchanged, then the estimate and its ceiling, then deployments without `own_keys`.
+4. **What the first extensions ask of the core**: the router's `avoid` (task A1 of section 15); a slot on the scene screen; the registries of section 4 when a module needs them; a report of usage per user without content (section 3.8).
 5. **Organisations** — design first (section 6).
 
 The ledger and `guide` are core work and follow their own designs, not this order.
@@ -224,7 +339,7 @@ The ledger and `guide` are core work and follow their own designs, not this orde
 
 **Progress.** The core's long actions are polled today, with progress kept in the runner. An extension does the same. When the core moves progress to SSE it will be one mechanism for both; an extension does not open an event stream of its own before that.
 
-**Model calls.** Only through the router in `app/ai/`, inside an action opened with the core's metering, with a call context naming the user, the action, the project and a role. An extension's roles are named `x.{name}.…`; a role the catalogue does not map falls back to the tier, and the operator maps it in `config/models.yaml` like any other. The provider-SDK import ban applies to an extension's code unchanged. Failover, the rule against sending a billed request twice, spending caps and usage records are the core's and cannot be configured by an extension.
+**Model calls.** Only through the router in `app/ai/`, inside an action opened with the core's metering, with a call context naming the user, the action, the project and a role. An extension's roles are named `x.{name}.…`; a role the catalogue does not map falls back to the tier, and the operator maps it in `config/models.yaml` like any other. The provider-SDK import ban applies to an extension's code unchanged. Failover, the rule against sending a billed request twice, spending caps and usage records are the core's and cannot be configured by an extension. Once section 3 is built, an extension opens its actions with a payer and an estimate of its own planned calls, through the same entry the core uses.
 
 **Prompts.** An extension keeps its prompts in its own package, as versioned files in the format the core uses (a `version:` header line), reads them with its own loader, and records on each run the versions it used. The core's prompt directory is for core tools only.
 
@@ -311,3 +426,47 @@ Tests: with the folder empty, no request to `/api/features`, no extension chunk 
 Acceptance: `lint`, `type-check`, `test` and `smoke` pass with the folder empty; against a server without extensions the built app behaves as before.
 
 Out of scope: any slot inside a core screen; any real extension screen.
+
+## 15. The payer as tasks
+
+Three tasks in order, and one beside them. The coordinator writes the task files. Y1 and Y2 get an architect final review (model layer, money); Y3 and A1 are reviewed by the coordinator, with the architect reading A1's router diff.
+
+**With P3** (`personal-edition.md` section 8): Y1 and Y2 can run beside it. They touch `app/ai/`, the metering models and the assist and scene services; P3 touches accounts, permissions, the CLI and sign-in screens. Expect small conflicts in `main.py`, the test identities and migration numbers; whichever merges second rebases. Y3 changes the shell, first run and the usage screens, which P3 also edits, so Y3 starts after P3 is merged. All three land before the migration baseline (P5).
+
+### Y1 — The router behind `Payer` (backend)
+
+Scope: the protocol of section 3.2 and `payers()` on `Extension` with `EXTENSION_API` 3; `own_keys` as a payer built on today's credential code; the router resolving through slots (section 3.3); `actions.payer` and `actions.payer_error`; `credential_ref` and the nullable `credential_id` on `model_calls` and `model_call_pending`, with their constraint and the append-only triggers kept; `open`, `settled` and `close` called inside the transactions of section 3.2, with the savepoint rule; **one function through which every action ends**, replacing the direct status updates in start-up recovery and stale-action marking; `GET /api/payers`; the request field that names a payer on the routes that start an action. The sample extension gains a payer that keeps a small owned ledger table and answers credentials from memory.
+
+Tests: with no extension, every existing router, metering, cap, budget and recovery test passes unmodified, and the exported OpenAPI differs only by the new optional field and `GET /api/payers`. With the sample payer: an action records its payer and its calls carry the `ref` and no credential id; a refusing `open` creates no action and spends nothing; no fallback to `own_keys`; `settled` once per attempt including a failed one and an abandoned one settled at start-up; `close` once for success, failure, cancel, project deletion, stale marking and a restart in the middle, each checked by a crash between the provider call and the record; a raising `settled` or `close` keeps the core's record and sets `payer_error`; the payer receives no text (a test walks every field it is given); a named credential is refused under the sample payer; a payer credential never reaches a log, a response or a table. Isolation and completeness suites with the sample's table. SQLite and PostgreSQL.
+
+Acceptance: `own_keys` behaviour unchanged, shown by the unmodified tests; migrations pass `alembic check` and upgrade a database holding calls and pending rows.
+
+Out of scope: estimates, ceilings, budgets, anything in `web/`.
+
+### Y2 — Estimate and ceiling (backend)
+
+After Y1. Scope: `estimate` and its types (section 3.4); the byte bound with a per-adapter framing allowance; the mark in `models.yaml` for unbounded output; `actions.ceiling_nusd` and the guard in the dispatch transaction, with `ai.ceiling_reached` in both locales; skipping unpriced and unbounded pairs for a reserving payer; the estimate passed to `open` for every operation of the table; outline tools sized at the request and given an expected range; the per-scene budget and the dollar totals limited to `own_keys` actions (section 3.5); `quote` in preview and start responses and `amount` in the usage responses for other payers (section 3.6).
+
+Tests: for every operation in the table, with the fake adapter reporting the largest usage the bound allows, the recorded cost is at most the ceiling; a property test over random requests that the byte bound is never below the fake tokeniser's count; an extra call, a context grown after the estimate, and a failed attempt with reported usage are each refused by the guard before anything is sent, leaving no pending row; an over-reporting provider is recorded as reported, marked, and stops the next call; an unknown-usage call holds its ceiling in the guard; concurrent calls of one action cannot together pass the ceiling; the budget confirmation does not appear under the reserving sample payer and still appears under `own_keys`; dollar totals ignore the sample payer's actions; with no extension every existing estimate and budget response is byte-identical.
+
+Acceptance: as Y1, plus the table of section 3.4 holds as a parametrised test that fails when an operation that calls a model is not listed.
+
+Out of scope: `web/`; any change to how `own_keys` estimates are shown.
+
+### Y3 — No `own_keys`, and the payer's unit on screen (backend and frontend)
+
+After Y2 and P3. Scope: `replaces_own_keys` and the routes of section 3.7 left unmounted; tool readiness per payer; the shell reading `GET /api/payers` once, leaving out the key screens, the playground and the first-run key step when `own_keys` is absent; estimate and usage screens showing `quote` and `amount` with the unit's name from the payer's messages; the completeness suite accepting the unmounted routes only when a replacing payer is installed.
+
+Tests: with no extension, no screen, route or request changes (the smoke test and the OpenAPI export are unchanged, apart from one request to `/api/payers`); with the sample payer replacing `own_keys`: the three route groups answer 404 and are absent from OpenAPI, no navigation entry or first-run step mentions keys, a scene run shows the quote in the sample's unit and no dollar sign, the usage page shows amounts and token counts, and a missing unit message fails the locale test.
+
+Acceptance: `lint`, `type-check`, `test` and `smoke` pass with and without the sample overlay; no core locale file names a unit other than the dollar.
+
+Out of scope: any balance, top-up or price screen; a stored payer preference.
+
+### A1 — The router's `avoid` (backend)
+
+Independent of Y1–Y3 in design; cut after Y1 to avoid editing the router twice. Scope: `generate_text` and `stream_text` accept `avoid`, a set of providers and of provider–model pairs already used in this action. Candidate pairs that match move behind those that do not; with `strict`, they are removed and the call fails with `ai.no_usable_credentials` when none is left. Nothing else changes: the same failover rule, records and caps. Under a reserving payer the ceiling already covers every candidate, so it is unaffected.
+
+Tests: order with and without matches; `strict` with none left; an avoided pair is still used as the last resort when not strict; no change when `avoid` is empty (existing router tests unmodified).
+
+Out of scope: choosing what to avoid, which is the caller's.
