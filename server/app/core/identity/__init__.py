@@ -72,11 +72,28 @@ async def create_session(
     key_hash: str,
     expires_at: datetime,
 ) -> LoginSession:
-    if not (0 < len(token_hash) <= 64 and 0 < len(key_hash) <= 64):
-        raise ValueError("Session token and key hashes must contain 1 to 64 characters")
     user = await session.get(User, user_id)
     if user is None or user.status != Status.ACTIVE:
         raise AppError("auth.authentication_required", 401)
+    return await _store_session(
+        session,
+        user_id,
+        token_hash=token_hash,
+        key_hash=key_hash,
+        expires_at=expires_at,
+    )
+
+
+async def _store_session(
+    session: AsyncSession,
+    user_id: UUID,
+    *,
+    token_hash: str,
+    key_hash: str,
+    expires_at: datetime,
+) -> LoginSession:
+    if not (0 < len(token_hash) <= 64 and 0 < len(key_hash) <= 64):
+        raise ValueError("Session token and key hashes must contain 1 to 64 characters")
     login = LoginSession(
         user_id=user_id,
         token_hash=token_hash,

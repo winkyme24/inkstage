@@ -839,6 +839,7 @@ async def test_manuscript_receipts_migrate_with_history_and_stay_out_of_bundles(
         await asyncio.to_thread(command.upgrade, config, "head")
     await asyncio.to_thread(command.check, config)
 
+    await login(client, owner)
     assert (await client.get(path)).json() == history
     replay = await client.post(path, files=form)
     assert replay.status_code == 201, replay.text

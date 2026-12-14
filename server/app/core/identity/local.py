@@ -19,7 +19,7 @@ from app.core.auth import CurrentUser
 from app.core.config import Locale, Settings
 from app.core.download_tickets import DownloadTickets
 from app.core.errors import AppError
-from app.core.identity import create_session, revoke_session, revoke_sessions
+from app.core.identity import _store_session, revoke_session, revoke_sessions
 from app.core.permissions import Role
 from app.core.security import LoginThrottle, Passwords, token_digest
 from app.core.user_text import reject_controls
@@ -296,7 +296,8 @@ async def _start_session(
     assert identity.cookie_name is not None
     token, key = token_urlsafe(32), token_urlsafe(32)
     ttl = identity.settings.session_ttl_days * 24 * 60 * 60
-    await create_session(
+    # Local ownership includes a legacy administrator whose old sign-in was disabled.
+    await _store_session(
         session,
         owner.id,
         token_hash=token_digest(token),
