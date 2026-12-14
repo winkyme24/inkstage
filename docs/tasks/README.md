@@ -79,6 +79,7 @@
 | The identity interface | [Task 094](094-identity-interface.md). |
 | Request protections | [Task 095](095-request-protections.md). |
 | Core suite with an installed extension | [Task 096](096-suite-with-extension.md). |
+| Return address after session expiry | [Task 097](097-return-path-race.md). |
 | Open the personal edition without sign-in | [Task 098](098-open-without-sign-in.md). |
 | Frontend and packaging | See the [frontend build order](../design/frontend.md#13-build-order). |
 | Scene workbench | See the [workbench build order](../design/scene-workbench.md#14-build-order). |
