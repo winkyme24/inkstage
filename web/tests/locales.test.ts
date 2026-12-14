@@ -5,6 +5,7 @@ import { initializeI18n, loadResources } from "../src/locales/i18n";
 import { registerExtensionRoutes } from "../src/register-features";
 import { navigationEntries } from "../src/shell/navigation";
 import { shellRoutes } from "../src/shell/routes";
+import { registeredSignIn } from "../src/shell/sign-in";
 import {
   apiCodeKeys,
   localeKeys,
@@ -23,6 +24,7 @@ const coreRoutes = shellRoutes();
 const includeExtensions = import.meta.env.MODE === "extensions";
 if (includeExtensions) await registerExtensionRoutes();
 const resources = await loadResources();
+const signOut = registeredSignIn()?.signOut;
 const source = Object.fromEntries(
   Object.entries(sources).filter(
     ([file]) => includeExtensions || !file.startsWith("../src/extensions/"),
@@ -34,6 +36,7 @@ const expected = sortedKeys([
   ...validationKeys,
   ...providerCauseKeys,
   ...navigationEntries().map((entry) => entry.labelKey),
+  ...(signOut ? [signOut.labelKey] : []),
   "upgrade:notice",
   "upgrade:reload",
   "upgrade:reloadBlocked",

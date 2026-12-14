@@ -5,13 +5,18 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from app.ai.own_keys import OwnKeys
+from app.core.config import Settings
+from app.core.crypto import master_keyring
+from app.db.session import make_session_factory
 from app.extensions import Core, FeatureState, Trial, loader
 from tests.extension_sample import (
     SampleExtension,
     SampleIdentity,
     SampleIdentityExtension,
+    SampleSignInExtension,
 )
 from tests.test_extension_loader import install
 
@@ -19,6 +24,98 @@ from .conftest import AccountFactory
 from .test_auth import login
 
 SAMPLE_PATH = "/api/x/sample/api/auth/me"
+
+
+async def test_sign_in_overlay_accounts(
+    app: FastAPI,
+    account_factory: AccountFactory,
+    replace_extension_entry_points: pytest.MonkeyPatch,
+    engine: AsyncEngine,
+    settings: Settings,
+) -> None:
+    first = await account_factory(onboarded=False)
+    second = await account_factory(onboarded=False)
+
+    class SamplePayer(OwnKeys):
+        id = "x.sample.account"
+
+        async def available(self, session: AsyncSession, user: UUID) -> bool:
+            return user == first.id
+
+    payer = SamplePayer(
+        make_session_factory(engine), master_keyring(settings.master_keys)
+    )
+    install(
+        replace_extension_entry_points,
+        SampleSignInExtension(first.id, second.id, payer),
+    )
+    origin = "http://127.0.0.1:8000"
+    sign_in = "/api/auth/sample-session"
+    profile = "/api/current-user"
+    locale = f"{profile}/locale"
+    complete = f"{profile}/setup-complete"
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url=origin,
+            headers={"Origin": origin},
+        ) as client,
+    ):
+        assert all(
+            not path.startswith("/api/local/") for path in app.openapi()["paths"]
+        )
+        assert (await client.put(locale, json={"locale": "zh-CN"})).status_code == 401
+        assert (await client.post(complete)).status_code == 401
+        assert (
+            await client.post(
+                sign_in,
+                json={"account": "first"},
+                headers={"Origin": "http://other.test"},
+            )
+        ).status_code == 403
+        login = await client.post(sign_in, json={"account": "first"})
+        assert login.status_code == 200
+        first_key = login.json()["session_key"]
+        assert (await client.get(profile)).status_code == 401
+        client.headers["X-Inkstage-Session-Key"] = first_key
+        account = (await client.get(profile)).json()
+        assert account["first_run"] and account["password_change_required"]
+        assert (await client.post(complete)).status_code == 403
+        assert (await client.patch(sign_in)).status_code == 204
+        assert (await client.put(locale, json={"locale": "zh-CN"})).status_code == 204
+        project = await client.post(
+            "/api/projects", json={"name": "Sample project", "writing_language": "en"}
+        )
+        assert project.status_code == 201
+        path = f"/api/projects/{project.json()['id']}"
+        assert (await client.post(complete)).status_code == 204
+        account = (await client.get(profile)).json()
+        assert account["locale"] == "zh-CN" and not account["first_run"]
+        assert (await client.get("/api/features")).json() == {
+            "sample.read": {"state": "allowed"}
+        }
+        assert [row["id"] for row in (await client.get("/api/payers")).json()] == [
+            "own_keys",
+            payer.id,
+        ]
+
+        assert (await client.delete(sign_in)).status_code == 204
+        assert (await client.get(profile)).status_code == 401
+        login = await client.post(sign_in, json={"account": "second"})
+        assert login.status_code == 200
+        assert (await client.get(profile)).status_code == 401
+        client.headers["X-Inkstage-Session-Key"] = login.json()["session_key"]
+        account = (await client.get(profile)).json()
+        assert account["id"] == str(second.id)
+        assert account["locale"] == "en" and account["first_run"]
+        assert (await client.get(path)).status_code == 404
+        assert (await client.get("/api/features")).json() == {
+            "sample.read": {"state": "locked", "reason": "unavailable"}
+        }
+        assert [row["id"] for row in (await client.get("/api/payers")).json()] == [
+            "own_keys"
+        ]
 
 
 @pytest.fixture

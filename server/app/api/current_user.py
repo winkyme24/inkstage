@@ -5,6 +5,8 @@ from pydantic import BaseModel, ConfigDict
 
 from app.core.auth import CurrentUser
 from app.core.config import Locale
+from app.core.user_preferences import LocaleChange, mark_onboarded, set_locale
+from app.db.session import WriteSession
 
 router = APIRouter()
 
@@ -28,6 +30,20 @@ async def current_user(
     result.password_change_required = getattr(
         request.state, "password_change_required", False
     )
-    result.first_run = getattr(request.state, "first_run", False)
+    result.first_run = not user.onboarded
     result.start_password_set = getattr(request.state, "start_password_set", False)
     return result
+
+
+@router.put("/api/current-user/locale", status_code=204)
+async def change_locale(
+    request: Request, data: LocaleChange, user: CurrentUser, session: WriteSession
+) -> None:
+    await set_locale(request, session, user, data.locale)
+
+
+@router.post("/api/current-user/setup-complete", status_code=204)
+async def complete_setup(
+    request: Request, user: CurrentUser, session: WriteSession
+) -> None:
+    await mark_onboarded(request, session, user)

@@ -16,11 +16,12 @@ from starlette._utils import get_route_path
 
 from app.core import audit
 from app.core.auth import CurrentUser
-from app.core.config import Locale, Settings
+from app.core.config import Settings
 from app.core.download_tickets import DownloadTickets
 from app.core.errors import AppError
 from app.core.permissions import Role
 from app.core.security import LoginThrottle, Passwords, token_digest
+from app.core.user_preferences import LocaleChange, mark_onboarded, set_locale
 from app.core.user_text import reject_controls
 from app.db.base import utc_now
 from app.db.models.accounts import LoginSession, Status, User
@@ -153,9 +154,9 @@ class LocalOwner:
         elif not tickets.matches(request, login.id):
             return None
         request.state.login_session_id = login.id
+        request.state.core_login_session_id = login.id
         request.state.password_change_required = user.must_change_password
         request.state.start_password_set = bool(user.password_hash)
-        request.state.first_run = not user.local_onboarded
         return user
 
     async def check_request(self, request: Request, user: User | None) -> None:
@@ -212,7 +213,7 @@ async def prepare_owner(
                             role=Role.ADMIN,
                             status=Status.ACTIVE,
                             locale=locale,
-                            local_onboarded=False,
+                            onboarded=False,
                         )
                         session.add(owner)
                         await session.flush()
@@ -274,10 +275,6 @@ class PasswordChange(BaseModel):
         ]
         | None
     ) = None
-
-
-class LocaleChange(BaseModel):
-    locale: Locale
 
 
 async def _locked_owner(identity: LocalOwner, session: AsyncSession) -> User:
@@ -445,22 +442,14 @@ async def _active_session(request: Request, session: AsyncSession) -> UUID:
 async def change_locale(
     request: Request, data: LocaleChange, user: CurrentUser, session: WriteSession
 ) -> None:
-    identity: LocalOwner = request.app.state.identity
-    owner = await _locked_owner(identity, session)
-    await _active_session(request, session)
-    if data.locale not in identity.settings.supported_locales:
-        raise AppError("validation_failed", 422)
-    owner.locale = data.locale
+    await set_locale(request, session, user, data.locale)
 
 
 @router.post("/setup-complete", status_code=204)
 async def complete_setup(
     request: Request, user: CurrentUser, session: WriteSession
 ) -> None:
-    identity: LocalOwner = request.app.state.identity
-    owner = await _locked_owner(identity, session)
-    await _active_session(request, session)
-    owner.local_onboarded = True
+    await mark_onboarded(request, session, user)
 
 
 @router.delete("/session")

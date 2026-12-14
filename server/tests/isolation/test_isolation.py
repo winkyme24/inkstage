@@ -156,6 +156,8 @@ ROUTE_ALLOW_LIST = {
     ("GET", "/api/health"): "Platform and database health only.",
     ("GET", "/api/meta"): "Public configuration only.",
     ("GET", "/api/current-user"): "Current user's identity and locale only.",
+    ("PUT", "/api/current-user/locale"): "Updates the current user's locale.",
+    ("POST", "/api/current-user/setup-complete"): "Completes the current user's setup.",
     ("GET", "/api/model-presets"): "Shared read-only provider suggestions.",
     ("POST", "/api/local/session"): "Launcher handoff.",
     ("POST", "/api/local/session/password"): "Start password verification.",

@@ -1,16 +1,25 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { act, screen, waitFor } from "@testing-library/react";
+import { useQuery } from "@tanstack/react-query";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { beforeAll, expect, test, vi } from "vitest";
+import { useLocation } from "react-router";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { registerExtensionRoutes } from "../src/register-features";
+import { sessionKey } from "../src/api/session-key";
+import { getDraftStore } from "../src/shared/draft-store";
+import { useApi } from "../src/shell/api-context";
 import { registerShellRoute } from "../src/shell/routes";
+import { registerSignIn, registeredSignIn } from "../src/shell/sign-in";
+import { useSignedInUser } from "../src/shell/user-context";
+import { useFeatures } from "../src/shell/useFeatures";
 import type { components } from "../src/api/schema";
 import {
   account,
   error,
   mockSignedIn,
+  project,
   renderWithProviders,
   server,
   url,
@@ -22,12 +31,69 @@ const route = "/me/x/sample";
 const feature = "sample.read";
 const discovery = url("/api/features");
 const label = "Sample notebook";
+const sessionPath = url("/api/auth/sample-session");
+const second = { ...account, id: "00000000-0000-4000-8000-000000000002" };
+const localRequest = vi.fn(() => error(500, "unexpected"));
+const privatePayers = ["sample-payers"];
+
+function SessionProbe() {
+  const api = useApi();
+  const { id } = useSignedInUser();
+  const { pathname, search, hash } = useLocation();
+  const state = useFeatures()[feature]?.state;
+  const { data } = useQuery({
+    queryKey: privatePayers,
+    staleTime: Infinity,
+    queryFn: async () => (await api.GET("/api/payers")).data,
+  });
+  const drafts = useQuery({
+    queryKey: ["sample-drafts", id],
+    queryFn: async () => (await getDraftStore()).list(id),
+  });
+  return (
+    <>
+      <h1>Session probe</h1>
+      <p>{pathname + search + hash}</p>
+      {state && <p>Sample feature is {state}</p>}
+      {data?.map(({ id }) => (
+        <p key={id}>{id}</p>
+      ))}
+      {drafts.data?.map(({ title, version }) => (
+        <p key={version}>{title}</p>
+      ))}
+      <button
+        type="button"
+        onClick={() => {
+          void api.GET("/api/current-user").catch(() => {});
+        }}
+      >
+        Check sample session
+      </button>
+    </>
+  );
+}
 
 beforeAll(async () => {
   await registerExtensionRoutes();
-  registerShellRoute({ path: home, Component: () => <h1>Project list</h1> });
+  registerShellRoute({ path: "/me/session-probe", Component: SessionProbe });
 });
 useTestServer();
+beforeEach(() => {
+  server.use(
+    http.all(/\/api\/local\//u, localRequest),
+    http.get(url("/api/me/credentials"), () => HttpResponse.json([])),
+  );
+});
+afterEach(() => {
+  expect(localRequest).not.toHaveBeenCalled();
+  window.sessionStorage.clear();
+});
+
+test("rejects a second sign-in registration at startup", () => {
+  expect(() => registerSignIn(registeredSignIn()!)).toThrow(
+    /only one extension/i,
+  );
+});
 
 type State = components["schemas"]["Allowed" | "Trial" | "Locked"];
 const reported: State[] = [
@@ -41,7 +107,10 @@ test.each(reported)(
   async (state) => {
     mockSignedIn();
     const lookup = vi.fn(() => HttpResponse.json({ [feature]: state }));
-    server.use(http.get(discovery, lookup));
+    server.use(
+      http.get(discovery, lookup),
+      http.get(url("/api/projects"), () => HttpResponse.json([])),
+    );
     await renderWithProviders({ path: home });
     await userEvent.click(await screen.findByRole("link", { name: label }));
     expect(await screen.findByRole("heading", { name: label })).toBeVisible();
@@ -76,39 +145,201 @@ test("shows Chinese copy and keeps a direct route readable while lookup is pendi
   expect(screen.queryByRole("link", { name: "示例笔记本" })).toBeNull();
 });
 
-test("discards the signed-out account's answer and hides a feature the next account does not have", async () => {
-  mockSignedIn();
-  const other = { ...account, id: "00000000-0000-4000-8000-000000000002" };
-  const lookup = vi
-    .fn()
-    .mockImplementationOnce(() =>
-      HttpResponse.json({ [feature]: { state: "allowed" } }),
-    )
-    .mockImplementation(() => HttpResponse.json({}));
-  server.use(
-    http.get(discovery, lookup),
-    http.delete(
-      url("/api/local/session"),
-      () => new HttpResponse(null, { status: 204 }),
-    ),
-    http.post(url("/api/local/session"), () => {
-      mockSignedIn(other);
-      return HttpResponse.json({ session_key: "sample-extension-session-key" });
+function sampleIdentity({ gate = false, firstRun = false } = {}) {
+  let active:
+    | { key: string; user: components["schemas"]["CurrentUserOutput"] }
+    | undefined;
+  let pending = gate;
+  let sequence = 0;
+  const lookup = vi.fn(() =>
+    HttpResponse.json({
+      [feature]:
+        active?.user.id === account.id
+          ? { state: "allowed" }
+          : { state: "locked", reason: "unavailable" },
     }),
   );
-  await renderWithProviders({ path: home });
-  expect(await screen.findByRole("link", { name: label })).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Lock Inkstage" }));
-  await screen.findByRole("heading", { name: "Open Inkstage from its shortcut" });
-  expect(screen.queryByRole("link", { name: label })).toBeNull();
-  server.use(
-    http.get(url("/api/current-user"), () => error(401, "auth.authentication_required")),
+  const payers = vi.fn(() =>
+    HttpResponse.json([
+      { id: "own_keys", unit: "usd", reserves: false },
+      ...(active?.user.id === account.id
+        ? [{ id: "x.sample.account", unit: "usd", reserves: false }]
+        : []),
+    ]),
   );
-  await act(async () => {
-    window.history.replaceState(null, "", "/#token=sample-handoff");
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  const end = vi.fn(({ request }: { request: Request }) => {
+    expect(request.headers.get("X-Inkstage-Session-Key")).toBe(active?.key);
+    active = undefined;
+    return new HttpResponse(null, { status: 204 });
   });
-  await screen.findByRole("heading", { name: "Project list" });
-  await waitFor(() => expect(lookup).toHaveBeenCalledTimes(2));
-  expect(screen.queryByRole("link", { name: label })).toBeNull();
+  server.use(
+    http.get(discovery, lookup),
+    http.get(url("/api/payers"), payers),
+    http.get(url("/api/projects"), () => HttpResponse.json([])),
+    http.get(url("/api/current-user"), ({ request }) => {
+      return active &&
+        request.headers.get("X-Inkstage-Session-Key") === active.key
+        ? HttpResponse.json(active.user)
+        : error(401, "auth.authentication_required");
+    }),
+    http.post(sessionPath, async ({ request }) => {
+      const choice = (await request.json()) as { account: "first" | "second" };
+      const first = choice.account === "first";
+      active = {
+        key: `sample-key-${++sequence}`,
+        user: {
+          ...(first ? account : second),
+          password_change_required: first && pending,
+          first_run: first && firstRun,
+        },
+      };
+      return HttpResponse.json({ session_key: active.key });
+    }),
+    http.patch(sessionPath, ({ request }) => {
+      expect(active && request.headers.get("X-Inkstage-Session-Key")).toBe(
+        active?.key,
+      );
+      pending = false;
+      if (active) active.user.password_change_required = false;
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.delete(sessionPath, end),
+  );
+  return {
+    lookup,
+    payers,
+    end,
+    expire: () => {
+      active = undefined;
+    },
+  };
+}
+
+async function chooseAccount(which: "first" | "second") {
+  await screen.findByRole("heading", { name: "Sample sign-in" });
+  await userEvent.click(
+    screen.getByRole("button", { name: `Open ${which} sample account` }),
+  );
+}
+
+test("gates the first account and restores its full return address after expiry", async () => {
+  const identity = sampleIdentity({ gate: true });
+  const path = "/me/session-probe?view=recent#notes";
+  await renderWithProviders({
+    path,
+    setupToken: { current: "ignored-launcher-token" },
+  });
+  await chooseAccount("first");
+  await screen.findByRole("heading", { name: "Complete the sample step" });
+  expect(identity.lookup).not.toHaveBeenCalled();
+  expect(identity.payers).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Complete step" }));
+  expect(await screen.findByText(path)).toBeVisible();
+  expect(await screen.findByRole("link", { name: label })).toBeVisible();
+  const oldKey = sessionKey();
+  identity.expire();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Check sample session" }),
+  );
+  await screen.findByRole("heading", { name: "Sample sign-in" });
+  expect(sessionKey()).toBeNull();
+  await chooseAccount("first");
+  expect(await screen.findByText(path)).toBeVisible();
+  expect(sessionKey()).not.toBe(oldKey);
+
+  identity.expire();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Check sample session" }),
+  );
+  await chooseAccount("second");
+  await waitFor(() => expect(screen.queryByText(path)).toBeNull());
+  await waitFor(() => expect(identity.lookup).toHaveBeenCalledTimes(3));
+});
+
+test("signs out with unsaved drafts and isolates the next account's cache and answers", async () => {
+  const identity = sampleIdentity();
+  registerShellRoute({ path: home, Component: SessionProbe });
+  const store = await getDraftStore();
+  const scope = {
+    accountId: account.id,
+    projectId: project.id,
+    resource: "sample",
+    resourceId: project.id,
+  };
+  store.write(scope, 1, "First sample draft", { text: "Invented draft" });
+  await renderWithProviders({ path: home });
+  await chooseAccount("first");
+  expect(await screen.findByText("First sample draft")).toBeVisible();
+  expect(await screen.findByText("x.sample.account")).toBeVisible();
+  expect(await screen.findByText("Sample feature is allowed")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Lock Inkstage" })).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Sign out of sample" }),
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Keep drafts and sign out" }),
+  );
+  await screen.findByRole("heading", { name: "Sample sign-in" });
+  expect(identity.end).toHaveBeenCalledOnce();
+  expect(sessionKey()).toBeNull();
+  await chooseAccount("second");
+  expect(await screen.findByText("own_keys")).toBeVisible();
+  expect(await screen.findByText("Sample feature is locked")).toBeVisible();
+  expect(identity.lookup).toHaveBeenCalledTimes(2);
+  expect(identity.payers).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText("x.sample.account")).toBeNull();
+  expect(screen.queryByText("First sample draft")).toBeNull();
+  expect(screen.queryByText("Sample feature is allowed")).toBeNull();
+  expect(store.list(account.id, scope)).toHaveLength(1);
+});
+
+test("uses core first-run and locale routes and omits start-password settings", async () => {
+  sampleIdentity({ firstRun: true });
+  const locales: unknown[] = [];
+  const locale = vi.fn(async ({ request }: { request: Request }) => {
+    locales.push(await request.json());
+    expect(request.headers.get("X-Inkstage-Session-Key")).toBe(sessionKey());
+    return new HttpResponse(null, { status: 204 });
+  });
+  const complete = vi.fn(() => new HttpResponse(null, { status: 204 }));
+  server.use(
+    http.put(url("/api/current-user/locale"), locale),
+    http.post(url("/api/current-user/setup-complete"), complete),
+    http.post(url("/api/projects"), () =>
+      HttpResponse.json(project, { status: 201 }),
+    ),
+    http.get(url(`/api/projects/${project.id}`), () =>
+      HttpResponse.json(project),
+    ),
+  );
+  const setup = await renderWithProviders({ path: "/me/account" });
+  await chooseAccount("first");
+  await screen.findByRole("heading", { name: "Welcome to Inkstage" });
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Continue" }),
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Skip for now" }),
+  );
+  await userEvent.type(
+    await screen.findByLabelText("Project name"),
+    project.name,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Create project" }));
+  await waitFor(() => expect(complete).toHaveBeenCalledOnce());
+  expect(locale).toHaveBeenCalledOnce();
+
+  setup.unmount();
+  mockSignedIn();
+  await renderWithProviders({ path: "/me/account" });
+  const select = await screen.findByRole("combobox", {
+    name: "Interface language",
+  });
+  expect(select).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Start password" })).toBeNull();
+  await userEvent.selectOptions(select, "zh-CN");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(locales).toEqual([{ locale: "en" }, { locale: "zh-CN" }]),
+  );
 });
