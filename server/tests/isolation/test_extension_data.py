@@ -214,7 +214,11 @@ async def test_interrupt_in_deletion_transaction(
         ) as client,
     ):
         await login(client, owner.email)
-        extensions = (await client.get("/api/extensions")).json()
+        extensions = [
+            entry
+            for entry in (await client.get("/api/extensions")).json()
+            if entry["name"] != "test_identity"
+        ]
         assert extensions == [
             {
                 "name": "sample",

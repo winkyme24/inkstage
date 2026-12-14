@@ -259,6 +259,7 @@ async def test_setup_checks_origin(
             exclude={"public_url", "allowed_origins", "cookie_secure"}
         ),
     )
+    configured.local_network = public_url is not None
     app = create_app(configured)
     async with (
         app.router.lifespan_context(app),

@@ -259,9 +259,10 @@ async def test_assembly_report_and_markdown_include_all_four_cases(
     assert "Not finished" in response.text
     assert "The export uses the chosen text." in response.text
     assert "Unplaced draft only" in response.text
-    subset = await client.get(
+    subset = await download(
+        client,
         export,
-        params={
+        {
             "format": "markdown",
             "scope": "scenes",
             "scene_id": [unplaced["id"]],
@@ -278,7 +279,7 @@ async def test_assembly_report_and_markdown_include_all_four_cases(
         status=204,
         json={"locale": "zh-CN"},
     )
-    chinese = await client.get(export, params={"format": "markdown"})
+    chinese = await download(client, export, {"format": "markdown"})
     assert chinese.status_code == 200
     assert "还没选定" in chinese.text
     assert "未安放" in chinese.text
