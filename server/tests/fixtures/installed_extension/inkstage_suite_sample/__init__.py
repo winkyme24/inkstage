@@ -6,6 +6,7 @@ from fastapi import APIRouter
 from sqlalchemy import true
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.payer import Payer
 from app.core.auth import CurrentUser
 from app.core.identity import Identity
 from app.core.ownership import ProjectChildMixin
@@ -85,6 +86,9 @@ class SampleExtension:
 
     def identity(self) -> Identity | None:
         return None
+
+    def payers(self) -> Sequence[Payer]:
+        return ()
 
     async def startup(self, core: Core) -> None:
         pass

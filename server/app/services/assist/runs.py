@@ -15,10 +15,11 @@ from app.ai.metering import (
     PendingAttempt,
     actions,
     calls,
+    create_action,
     finish_action,
     record_unfinished_attempt,
-    settle_action_attempts,
 )
+from app.ai.payer import Payers
 from app.ai.router import AiRouter
 from app.ai.types import CallContext, Capability, TextBlock, TextRequest, Tier
 from app.core.errors import AppError
@@ -109,6 +110,7 @@ class RunCreate(Fields):
     session_id: UUID | None = None
     scene_submission: SceneSubmission | None = None
     options: RunOptions = Field(default_factory=RunOptions)
+    payer: str | None = Field(default=None, min_length=1)
     budget_confirmation: (
         Annotated[str, Field(pattern=r"^[0-9]{1,12}\.[a-f0-9]{64}$")] | None
     ) = None
@@ -241,6 +243,10 @@ async def check_scene_submission(
     if repeats:
         previous = repeats[0]
         if previous.erased_at is None and previous.tool == data.tool:
+            if data.payer is not None:
+                action = await actions(session, owner).get(previous.action_id)
+                if action.payer != data.payer:
+                    raise AppError("scenes.submission_changed", 409)
             return previous
         raise AppError("scenes.submission_changed", 409)
     repo = project_runs(session, owner, project_id)
@@ -259,7 +265,12 @@ async def check_scene_submission(
 
 
 async def create_run(
-    session: AsyncSession, owner: UUID, project_id: UUID, data: RunCreate
+    session: AsyncSession,
+    owner: UUID,
+    project_id: UUID,
+    data: RunCreate,
+    *,
+    payers: Payers | None = None,
 ) -> AssistRun:
     project = await project_repository(session, owner).get(project_id, for_update=True)
     tool = TOOLS.get(data.tool)
@@ -373,8 +384,13 @@ async def create_run(
                 raise invalid_field(f"body.entity_ids.{i}", "reference_missing")
     if not is_scene:
         inputs["entity_ids"] = [str(identifier) for identifier in data.entity_ids]
-    action = await actions(session, owner).create(
-        project_id=project_id, type=f"assist.{data.tool}", status="running"
+    action = await create_action(
+        session,
+        owner,
+        f"assist.{data.tool}",
+        project_id,
+        payers=payers,
+        requested=data.payer,
     )
     return await project_runs(session, owner, project_id).create(
         project_id=project_id,
@@ -400,6 +416,7 @@ async def complete(
     run: AssistRun,
     status: TerminalStatus,
     *,
+    payers: Payers,
     settle_pending: bool = True,
     **values: object,
 ) -> AssistRun:
@@ -412,6 +429,7 @@ async def complete(
         action_status,
         finished_at=now,
         settle_pending=settle_pending,
+        payers=payers,
     )
     return await repo.update(
         run.id, status=status, step=None, finished_at=now, updated_at=now, **values
@@ -431,6 +449,7 @@ async def interrupt_stale_runs(
     session: AsyncSession,
     owners: Iterable[UUID] | None = None,
     *,
+    payers: Payers,
     settle_pending: bool = True,
 ) -> None:
     stale = AssistRun.status.in_(ACTIVE) | AssistRun.manifest["pending_attempt"][
@@ -448,9 +467,19 @@ async def interrupt_stale_runs(
                     run,
                     "interrupted",
                     settle_pending=settle_pending,
+                    payers=payers,
                     manifest=manifest,
                 )
             else:
+                if settle_pending:
+                    await finish_action(
+                        session,
+                        owner,
+                        run.action_id,
+                        "interrupted",
+                        finished_at=utc_now(),
+                        payers=payers,
+                    )
                 await repo.update(run.id, manifest=manifest)
 
 
@@ -470,7 +499,11 @@ async def settle_legacy_scene_attempt(
 
 
 async def interrupt_project_runs(
-    session: AsyncSession, owner_id: UUID, project_id: UUID
+    session: AsyncSession,
+    owner_id: UUID,
+    project_id: UUID,
+    *,
+    payers: Payers,
 ) -> list[UUID]:
     # The project update blocks new enqueues. Lock each run against finish()
     # so a result either commits before deletion or leaves the run interrupted.
@@ -488,7 +521,11 @@ async def interrupt_project_runs(
         if run.status in ACTIVE:
             # The running task can still have provider usage in memory.
             await complete(
-                repo, run, "interrupted", settle_pending=run.status == "queued"
+                repo,
+                run,
+                "interrupted",
+                settle_pending=run.status == "queued",
+                payers=payers,
             )
             interrupted.append(run_id)
     return interrupted
@@ -681,7 +718,9 @@ class AssistService:
             repo = project_runs(session, owner, project_id)
             run = await repo.get(run_id, for_update=True)
             if run.status in ACTIVE:
-                run = await complete(repo, run, "cancelled")
+                run = await complete(
+                    repo, run, "cancelled", payers=self.ai.meter.payers
+                )
             return run
 
     async def execute(self, owner: UUID, project_id: UUID, run_id: UUID) -> None:
@@ -781,7 +820,14 @@ class AssistService:
                     return
                 raise
             if run.status not in ACTIVE:
-                await settle_action_attempts(session, owner, run.action_id)
+                await finish_action(
+                    session,
+                    owner,
+                    run.action_id,
+                    "interrupted",
+                    finished_at=utc_now(),
+                    payers=self.ai.meter.payers,
+                )
             if run.erased_at is not None:
                 return
             interrupted = preserve_interrupted and run.status == "interrupted"
@@ -869,6 +915,7 @@ class AssistService:
                 repo,
                 run,
                 status,
+                payers=self.ai.meter.payers,
                 anchor=anchor,
                 manifest=manifest,
                 partial=partial,

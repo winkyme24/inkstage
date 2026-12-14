@@ -32,6 +32,7 @@ from app.api.meta import router as meta_router
 from app.api.model_presets import router as model_presets_router
 from app.api.outline import router as outline_router
 from app.api.outputs import router as outputs_router
+from app.api.payers import router as payers_router
 from app.api.playground import router as playground_router
 from app.api.projects import router as projects_router
 from app.api.scenes import router as scenes_router
@@ -126,7 +127,9 @@ def create_app(
         async def settle_runs() -> None:
             if has_runs:
                 async with meter.completion.begin() as session:
-                    await interrupt_stale_runs(session, settle_pending=has_pending)
+                    await interrupt_stale_runs(
+                        session, settle_pending=has_pending, payers=meter.payers
+                    )
 
         async with AsyncExitStack() as cleanup:
             cleanup.push_async_callback(engine.dispose)
@@ -135,6 +138,7 @@ def create_app(
             cleanup.push_async_callback(runner.shutdown)
             cleanup.push_async_callback(reader_processes.close)
             loaded = discover_extensions() if extensions is None else extensions
+            meter.payers = {payer.id: payer for item in loaded for payer in item.payers}
             async with engine.connect() as connection:
                 if any(item.migrations is not None for item in loaded):
                     plan = migration_plan(configured, loaded)
@@ -167,13 +171,15 @@ def create_app(
                 async with write.begin() as session:
                     owners = (await session.scalars(select(User.id))).all()
                     if has_pending:
-                        await recover_pending_calls(session, owners)
+                        await recover_pending_calls(
+                            session, owners, payers=meter.payers
+                        )
                     if has_runs:
                         await interrupt_stale_runs(
-                            session, owners, settle_pending=False
+                            session, owners, settle_pending=False, payers=meter.payers
                         )
             await interrupt_stale_actions(
-                engine, write, configured.action_stale_minutes
+                engine, write, configured.action_stale_minutes, payers=meter.payers
             )
             ai = AiRouter(
                 meter,
@@ -235,6 +241,7 @@ def create_app(
     application.include_router(credentials_router)
     application.include_router(model_presets_router)
     application.include_router(extensions_router)
+    application.include_router(payers_router)
 
     base_openapi = application.openapi
 

@@ -14,6 +14,7 @@ from starlette.websockets import WebSocket
 
 from app import main
 from app.ai.metering import Metering
+from app.ai.payer import Payers
 from app.cli import main as cli
 from app.core.config import Settings
 from app.db.base import Base
@@ -240,7 +241,7 @@ async def test_failure_is_sanitized_and_core_resources_close_in_order(
     calls = []
     original_dispose = AsyncEngine.dispose
 
-    async def recover(*args: object) -> None:
+    async def recover(*args: object, payers: Payers) -> None:
         calls.append("recovery")
 
     async def readers_close(self: ReaderProcesses) -> None:

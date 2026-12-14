@@ -240,7 +240,7 @@ async def test_erase_wipes_drafts_in_every_format(app, configured):
             parent_ids=[],
         )
         await store.delete(scene.id, 1)
-        await versions.erase_deleted_scene(scene.id)
+        await versions.erase_deleted_scene(scene.id, payers={})
         assert {(row.format, row.text, row.revision) for row in await rows.list()} == {
             ("prose", "", 2),
             ("screenplay", "", 2),

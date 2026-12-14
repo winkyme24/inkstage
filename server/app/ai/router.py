@@ -1,10 +1,10 @@
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, aclosing, nullcontext
 from dataclasses import dataclass
 from time import monotonic
-from typing import Literal, cast
+from typing import cast
 from uuid import UUID
 
 from anyio import CancelScope
@@ -28,6 +28,8 @@ from app.ai.metering import (
     actions,
     calls,
 )
+from app.ai.own_keys import OwnCredential, OwnKeys, OwnSlot, own_slots
+from app.ai.payer import OWN_KEYS, Payer, Slot, Unavailable
 from app.ai.types import (
     CallContext,
     Capability,
@@ -38,11 +40,9 @@ from app.ai.types import (
     TextResult,
     Tier,
 )
-from app.ai.usage_totals import CostTotals, monthly_credential_totals
 from app.core.errors import AppError
-from app.db.base import utc_now
 from app.db.models import Credential, ModelCall
-from app.services.credentials import CredentialRepository, decrypt_key
+from app.services.credentials import CredentialRepository
 
 logger = logging.getLogger(__name__)
 
@@ -53,21 +53,39 @@ class ExplicitModel:
     model: str
 
 
+type SlotIdentity = UUID | tuple[str, str]
+
+
 @dataclass(frozen=True)
 class Pair:
-    credential_id: UUID
-    provider: str
+    slot: Slot
     model: str
+
+    @property
+    def provider(self) -> str:
+        return self.slot.provider
+
+    @property
+    def credential_id(self) -> UUID | None:
+        return self.slot.credential_id if isinstance(self.slot, OwnSlot) else None
+
+    @property
+    def credential_ref(self) -> str | None:
+        return None if isinstance(self.slot, OwnSlot) else self.slot.ref
+
+    @property
+    def identity(self) -> SlotIdentity:
+        return self.credential_id or (self.provider, self.slot.ref)
 
     @property
     def supports_cache_marks(self) -> bool:
         return self.provider == "anthropic"
 
 
-Unavailable = Literal["disabled", "invalid", "over_cap", "unreadable", "no_room"]
+type Reasons = dict[SlotIdentity, Unavailable]
 
 
-def no_usable_credentials(reasons: Mapping[UUID, Unavailable]) -> AppError:
+def no_usable_credentials(reasons: Reasons) -> AppError:
     counts = dict.fromkeys(("disabled", "invalid", "over_cap", "unreadable"), 0)
     for reason in reasons.values():
         counts[reason] = counts.get(reason, 0) + 1
@@ -79,28 +97,23 @@ def resolve(
     rows: list[Credential],
     tier: TextTier,
     role: str | None,
-) -> tuple[list[Pair], dict[UUID, Unavailable]]:
-    eligible = sorted(
-        (
-            row
-            for row in rows
-            if row.status in {"active", "disabled", "invalid"}
-            and row.revoked_at is None
-        ),
-        key=lambda row: row.priority,
-    )
+) -> tuple[list[Pair], Reasons]:
+    return resolve_slots(catalogue, own_slots(rows), tier, role)
+
+
+def resolve_slots(
+    catalogue: Catalogue, slots: Sequence[Slot], tier: TextTier, role: str | None
+) -> tuple[list[Pair], Reasons]:
     pairs = [
-        Pair(row.id, row.provider, model)
-        for row in eligible
-        if (model := (row.tier_models or {}).get(tier))
+        Pair(slot, model) for slot in slots if (model := slot.tier_models.get(tier))
     ]
     candidates = catalogue.candidates(tier, role)
     pairs.extend(
-        Pair(row.id, row.provider, candidate.model)
+        Pair(slot, candidate.model)
         for candidate in candidates
         if candidate.model != PLACEHOLDER
-        for row in eligible
-        if row.provider == candidate.provider
+        for slot in slots
+        if slot.provider == candidate.provider
     )
     if not pairs:
         capability, _, name = tier.partition(".")
@@ -113,13 +126,17 @@ def resolve(
                 "providers": list(dict.fromkeys(item.provider for item in candidates)),
             },
         )
-    statuses = {row.id: row.status for row in eligible}
-    reasons: dict[UUID, Unavailable] = {}
+    reasons: Reasons = {}
+    seen: set[tuple[SlotIdentity, str]] = set()
     usable: list[Pair] = []
-    for pair in dict.fromkeys(pairs):
-        status = statuses[pair.credential_id]
+    for pair in pairs:
+        key = (pair.identity, pair.model)
+        if key in seen:
+            continue
+        seen.add(key)
+        status = pair.slot.status if isinstance(pair.slot, OwnSlot) else "active"
         if status == "disabled" or status == "invalid":
-            reasons[pair.credential_id] = cast(Unavailable, status)
+            reasons[pair.identity] = cast(Unavailable, status)
         else:
             usable.append(pair)
     if not usable:
@@ -137,7 +154,8 @@ class AiRouter:
     ) -> None:
         self.meter = meter
         self.catalogue = catalogue
-        self.keyring = keyring
+        self.own_keys = OwnKeys(meter.read, keyring)
+        meter.payers = {OWN_KEYS: self.own_keys, **meter.payers}
         self.adapters = adapters
 
     async def _pairs(
@@ -146,7 +164,7 @@ class AiRouter:
         capability: Capability,
         tier: Tier,
         explicit: ExplicitModel | None,
-    ) -> tuple[list[Pair], dict[UUID, Unavailable]]:
+    ) -> tuple[Payer, list[Pair], Reasons]:
         if not isinstance(ctx, CallContext):
             raise TypeError("A call context is required")
         if capability != Capability.TEXT:
@@ -155,49 +173,67 @@ class AiRouter:
             action = await actions(session, ctx.user).get(ctx.action_id)
             if action.status != "running" or action.project_id != ctx.project_id:
                 raise InvalidRequest().as_app_error()
-            repository = CredentialRepository(session, ctx.user)
+            payer = self.meter.payers.get(action.payer)
+            if payer is None:
+                raise AppError("ai.payer_unavailable", 422)
             if explicit is not None:
-                row = await repository.get(explicit.credential_id)
-                return [Pair(row.id, row.provider, explicit.model)], {}
-            rows = await repository.list(limit=None)
-        return resolve(self.catalogue, rows, cast(TextTier, f"text.{tier}"), ctx.role)
+                if payer.id != OWN_KEYS:
+                    raise AppError("ai.payer_named_credential", 422)
+                row = await CredentialRepository(session, ctx.user).get(
+                    explicit.credential_id
+                )
+                return payer, [Pair(OwnSlot.from_row(row), explicit.model)], {}
+            try:
+                slots = await payer.slots(session, ctx.user)
+            except Exception as exc:
+                if payer is self.own_keys:
+                    raise
+                logger.warning("Payer slots failed (class=%s)", type(exc).__name__)
+                raise AppError("ai.payer_unavailable", 422) from None
+        if payer.id != OWN_KEYS:
+            for slot in slots:
+                if (
+                    isinstance(slot, OwnSlot)
+                    or not slot.ref
+                    or len(slot.ref) > 64
+                    or slot.provider not in self.adapters
+                ):
+                    raise InvalidRequest().as_app_error()
+        pairs, reasons = resolve_slots(
+            self.catalogue, slots, cast(TextTier, f"text.{tier}"), ctx.role
+        )
+        return payer, pairs, reasons
 
     async def _prepare(
-        self, owner: UUID, pair: Pair
-    ) -> tuple[ProviderCredential, bytes] | Unavailable | None:
-        async with self.meter.read() as session:
-            prepared = await self._prepare_pair(session, owner, pair)
-        if prepared == "unreadable":
-            logger.warning("Skipping unreadable credential %s", pair.credential_id)
-        return prepared
-
-    async def _prepare_pair(
-        self, session: AsyncSession, owner: UUID, pair: Pair
-    ) -> tuple[ProviderCredential, bytes] | Unavailable | None:
-        repository = CredentialRepository(session, owner)
-        try:
-            row = await repository.get(pair.credential_id)
-        except AppError as exc:
-            if exc.code == "not_found":
-                return None
-            raise
-        if row.status == "disabled" or row.status == "invalid":
-            return cast(Unavailable, row.status)
-        cap = row.monthly_cap_nusd
-        if cap is not None:
-            totals = await monthly_credential_totals(
-                session, owner, utc_now(), [row.id]
+        self, payer: Payer, owner: UUID, pair: Pair
+    ) -> ProviderCredential | Unavailable | None:
+        if payer is self.own_keys:
+            prepared = await self.own_keys.current_credential(
+                owner, pair.slot, pair.model
             )
-            if totals.get(row.id, CostTotals()).known_nusd >= cap:
-                return "over_cap"
-        ciphertext = row.encrypted_key
-        key = decrypt_key(ciphertext, self.keyring)
-        if ciphertext is None or key is None:
+            if prepared == "unreadable":
+                logger.warning("Skipping unreadable credential %s", pair.credential_id)
+            return prepared
+        try:
+            credential = await payer.credential(owner, pair.slot, pair.model)
+            if isinstance(credential, str):
+                return (
+                    "unreadable"
+                    if credential
+                    not in {"disabled", "invalid", "over_cap", "unreadable", "no_room"}
+                    else credential
+                )
+            if (pair.provider == "openai_compatible") != (
+                credential.base_url is not None
+            ):
+                return "unreadable"
+            # The provider adapter alone populates the observation fields.
+            return ProviderCredential(
+                model=pair.model, key=credential.key, base_url=credential.base_url
+            )
+        except Exception as exc:
+            logger.warning("Payer credential failed (class=%s)", type(exc).__name__)
             return "unreadable"
-        return (
-            ProviderCredential(model=pair.model, key=key, base_url=row.base_url),
-            ciphertext,
-        )
 
     async def has_usable_pair(
         self, session: AsyncSession, owner: UUID, tier: Tier, role: str
@@ -214,10 +250,10 @@ class AiRouter:
         self, session: AsyncSession, owner: UUID, tier: Tier, role: str
     ) -> AsyncGenerator[Pair, None]:
         # Resolve the same routes without sending a request.
-        rows = await CredentialRepository(session, owner).list(limit=None)
+        slots = await self.own_keys.slots(session, owner)
         try:
-            pairs, _ = resolve(
-                self.catalogue, rows, cast(TextTier, f"text.{tier}"), role
+            pairs, _ = resolve_slots(
+                self.catalogue, slots, cast(TextTier, f"text.{tier}"), role
             )
         except AppError as exc:
             if exc.code in {"ai.no_credential_for_tier", "ai.no_usable_credentials"}:
@@ -225,11 +261,14 @@ class AiRouter:
             raise
         checked: dict[UUID, bool] = {}
         for pair in pairs:
-            if pair.credential_id not in checked:
-                checked[pair.credential_id] = isinstance(
-                    await self._prepare_pair(session, owner, pair), tuple
+            identifier = pair.credential_id
+            assert identifier is not None
+            if identifier not in checked:
+                checked[identifier] = isinstance(
+                    await self.own_keys.prepare(session, owner, identifier, pair.model),
+                    OwnCredential,
                 )
-            if checked[pair.credential_id]:
+            if checked[identifier]:
                 yield pair
 
     def output_limit(self, pair: Pair) -> int:
@@ -251,7 +290,7 @@ class AiRouter:
         )
 
     @staticmethod
-    def _failed(errors: list[str], reasons: Mapping[UUID, Unavailable]) -> AppError:
+    def _failed(errors: list[str], reasons: Reasons) -> AppError:
         if not errors:
             return no_usable_credentials(reasons)
         return AppError("ai.all_credentials_failed", 502, {"errors": errors})
@@ -280,25 +319,26 @@ class AiRouter:
         errors: list[str] = []
         proxy_reached: bool | None = None
         number = 0
-        pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
-        no_room: dict[UUID, Unavailable] = {}
+        payer, pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
+        no_room: Reasons = {}
         for pair in pairs:
             if pair.credential_id in reasons:
                 continue
-            prepared = await self._prepare(ctx.user, pair)
+            prepared = await self._prepare(payer, ctx.user, pair)
             if isinstance(prepared, str):
-                reasons[pair.credential_id] = prepared
+                reasons[pair.identity] = prepared
                 continue
             if prepared is None:
                 continue
+            reasons.pop(pair.identity, None)
             payload = self._candidate_request(pair, request)
             if payload is None:
-                no_room[pair.credential_id] = "no_room"
+                no_room[pair.identity] = "no_room"
                 continue
-            no_room.pop(pair.credential_id, None)
+            no_room.pop(pair.identity, None)
             if can_start is not None and not can_start():
                 raise InvalidRequest().as_app_error()
-            credential, ciphertext = prepared
+            credential = prepared
             number += 1
             attempt = Attempt(
                 ctx,
@@ -308,7 +348,10 @@ class AiRouter:
                 credential,
                 False,
                 monotonic(),
-                encrypted_key=ciphertext,
+                encrypted_key=credential.encrypted_key
+                if isinstance(credential, OwnCredential)
+                else None,
+                credential_ref=pair.credential_ref,
             )
             failure: ProviderError | None = None
             result: TextResult | None = None
@@ -375,8 +418,8 @@ class AiRouter:
         recording: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> AsyncGenerator[TextDelta | MeteredResult, None]:
         errors: list[str] = []
-        pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
-        no_room: dict[UUID, Unavailable] = {}
+        payer, pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
+        no_room: Reasons = {}
         number = 0
         if on_record is not None:
             # Scene versions make successive calls within the same action.
@@ -391,20 +434,21 @@ class AiRouter:
         for pair in pairs:
             if pair.credential_id in reasons:
                 continue
-            prepared = await self._prepare(ctx.user, pair)
+            prepared = await self._prepare(payer, ctx.user, pair)
             if isinstance(prepared, str):
-                reasons[pair.credential_id] = prepared
+                reasons[pair.identity] = prepared
                 continue
             if prepared is None:
                 continue
+            reasons.pop(pair.identity, None)
             payload = self._candidate_request(pair, request)
             if payload is None:
-                no_room[pair.credential_id] = "no_room"
+                no_room[pair.identity] = "no_room"
                 continue
-            no_room.pop(pair.credential_id, None)
+            no_room.pop(pair.identity, None)
             if can_start is not None and not can_start():
                 raise InvalidRequest().as_app_error()
-            credential, ciphertext = prepared
+            credential = prepared
             number += 1
             attempt = Attempt(
                 ctx,
@@ -414,7 +458,10 @@ class AiRouter:
                 credential,
                 True,
                 monotonic(),
-                encrypted_key=ciphertext,
+                encrypted_key=credential.encrypted_key
+                if isinstance(credential, OwnCredential)
+                else None,
+                credential_ref=pair.credential_ref,
             )
             await self.meter.dispatch(attempt, before_attempt, can_start)
             attempt.started = monotonic()

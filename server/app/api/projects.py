@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from app.ai.router import AiRouter
 from app.core.auth import CurrentUser
 from app.db.base import utc_now
 from app.db.models import Project, ProjectRule
@@ -114,7 +115,10 @@ async def delete_project(
         deleted_at=now,
         updated_at=now,
     )
-    interrupted = await interrupt_project_runs(session, user.id, identifier)
+    ai: AiRouter = request.app.state.ai
+    interrupted = await interrupt_project_runs(
+        session, user.id, identifier, payers=ai.meter.payers
+    )
     extensions: tuple[LoadedExtension, ...] = request.app.state.extensions
     for item in extensions:
         interrupted.extend(

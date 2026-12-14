@@ -309,7 +309,7 @@ async def test_erasure_keeps_bookkeeping_and_blocks_late_result(app, configured)
             parent_ids=[],
         )
         await versions.erase_version(scene.id, after_delete.id)
-        await versions.erase_deleted_scene(scene.id)
+        await versions.erase_deleted_scene(scene.id, payers={})
         await store.restore(scene.id)
         assert not await versions.history(scene.id)
         with pytest.raises(AppError, match="not_found"):

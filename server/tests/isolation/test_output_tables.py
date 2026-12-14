@@ -332,7 +332,7 @@ async def test_bundle_v3_keeps_layouts_formats_and_source(
             [fetched_source.id] if erased_source else []
         )
         await store.delete(scene.id, scene.revision)
-        await prose.erase_deleted_scene(scene.id, revision=scene.revision)
+        await prose.erase_deleted_scene(scene.id, payers={}, revision=scene.revision)
         assert not await prose.history(scene.id, deleted=True)
         assert not await screenplay.history(scene.id, deleted=True)
         assert not (await prose.get_draft(scene.id, deleted=True)).text
@@ -478,7 +478,9 @@ async def test_bundle_remaps_act_records_and_skips_missing_ones_without_reportin
         )
         assert result.dropped_references == []
         deleted = await store.trash.get(b.id)
-        await SceneVersions(store).erase_deleted_scene(b.id, revision=deleted.revision)
+        await SceneVersions(store).erase_deleted_scene(
+            b.id, payers={}, revision=deleted.revision
+        )
         assert (await layouts._rows())["novel"].act_records == []
 
     async with project_writer(

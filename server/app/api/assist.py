@@ -321,7 +321,9 @@ async def enqueue(
         previous = await check_scene_submission(writer, user.id, project_id, data)
         if previous is not None:
             return RunOutput.from_run(previous, request)
-        run = await create_run(writer, user.id, project_id, data)
+        run = await create_run(
+            writer, user.id, project_id, data, payers=assist.ai.meter.payers
+        )
         scene = (
             await prepare_scene_generation(
                 assist,
@@ -370,12 +372,19 @@ async def enqueue(
                 else None,
                 tier=data.options.screenplay_tier or "strong",
             )
-    assist.runner.spawn(
-        run.id,
+    work = (
         scene.execute()
         if scene is not None
-        else assist.execute(user.id, project_id, run.id),
+        else assist.execute(user.id, project_id, run.id)
     )
+    try:
+        assist.runner.spawn(run.id, work)
+    except Exception:
+        work.close()
+        await assist.finish(
+            user.id, project_id, run.id, "failed", error_code="internal_error"
+        )
+        raise
     return RunOutput.from_run(run, request)
 
 

@@ -196,21 +196,32 @@ async def action_detail(
         unsettled_calls=len(pending) if running else 0,
         unknown_cost_calls=0 if running else len(pending),
     )
+    # These call entries require a stored credential. Extension payer details
+    # will be exposed when the usage contract supports their amounts and refs.
     labels = await usage_credential_labels(
         session,
         user.id,
         chain(
-            (record.call.credential_id for record in records),
-            (attempt.credential_id for attempt in pending),
+            (
+                key_id
+                for record in records
+                if (key_id := record.call.credential_id) is not None
+            ),
+            (
+                key_id
+                for attempt in pending
+                if (key_id := attempt.credential_id) is not None
+            ),
         ),
     )
     attempts = [
         (
             record.call.created_at,
             record.call.attempt,
-            call_output(record, labels[record.call.credential_id]),
+            call_output(record, labels[key_id]),
         )
         for record in records
+        if (key_id := record.call.credential_id) is not None
     ]
     attempts.extend(
         (
@@ -220,14 +231,15 @@ async def action_detail(
                 id=attempt.id,
                 provider=cast(Provider, attempt.provider),
                 model=attempt.model,
-                credential_id=attempt.credential_id,
-                credential_label=labels[attempt.credential_id],
+                credential_id=key_id,
+                credential_label=labels[key_id],
                 attempt=attempt.attempt,
                 status="pending" if running else "unresolved",
                 created_at=attempt.created_at,
             ).model_dump(),
         )
         for attempt in pending
+        if (key_id := attempt.credential_id) is not None
     )
     return {
         **action_output(row, total),

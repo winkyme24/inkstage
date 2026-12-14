@@ -23,6 +23,7 @@ from starlette.convertors import (
     UUIDConvertor,
 )
 
+from app.ai.payer import Payer
 from app.core.auth import get_current_user
 from app.core.i18n import load_messages
 from app.core.identity import Identity
@@ -53,6 +54,7 @@ _METHODS = (
     "messages",
     "migrations",
     "identity",
+    "payers",
     "startup",
     "interrupt_project",
 )
@@ -70,6 +72,7 @@ class LoadedExtension:
     messages: Mapping[str, Mapping[str, str]]
     identity: Identity | None
     identity_routers: tuple[APIRouter, ...]
+    payers: tuple[Payer, ...] = ()
 
     async def states(self, user: UUID) -> dict[str, FeatureState]:
         try:
@@ -302,6 +305,38 @@ def discover_extensions() -> tuple[LoadedExtension, ...]:
             ):
                 raise _InvalidExtension("feature names must match [a-z][a-z0-9_]*")
             identity = extension.identity()
+            payers = tuple(extension.payers())
+            payer_ids: set[str] = set()
+            for payer in payers:
+                prefix_id = f"x.{name}."
+                payer_id = getattr(payer, "id", None)
+                if (
+                    not isinstance(payer_id, str)
+                    or not payer_id.startswith(prefix_id)
+                    or not _NAME.fullmatch(payer_id.removeprefix(prefix_id))
+                    or payer_id in payer_ids
+                ):
+                    raise _InvalidExtension("invalid or duplicate payer id")
+                if not isinstance(payer.unit, str) or not _NAME.fullmatch(payer.unit):
+                    raise _InvalidExtension("invalid payer unit")
+                if (
+                    type(payer.reserves) is not bool
+                    or type(payer.replaces_own_keys) is not bool
+                ):
+                    raise _InvalidExtension("payer flags must be boolean")
+                for method in (
+                    "available",
+                    "slots",
+                    "credential",
+                    "quote",
+                    "open",
+                    "settled",
+                    "close",
+                    "amounts",
+                ):
+                    if not callable(getattr(payer, method, None)):
+                        raise _InvalidExtension(f"payer {method} must be callable")
+                payer_ids.add(payer_id)
             identity_routers: tuple[APIRouter, ...] = ()
             if identity is not None:
                 for method in ("current_user", "check_request", "routers"):
@@ -320,6 +355,7 @@ def discover_extensions() -> tuple[LoadedExtension, ...]:
                 extension.messages(),
                 identity,
                 identity_routers,
+                payers,
             )
             _extend_messages(name, messages, item.messages)
             _register_routes(app, item)

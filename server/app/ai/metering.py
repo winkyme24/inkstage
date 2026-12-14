@@ -1,3 +1,4 @@
+import logging
 from asyncio import CancelledError, Event, Task, create_task, gather, shield
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterable
 from contextlib import asynccontextmanager
@@ -9,14 +10,22 @@ from uuid import UUID, uuid4
 
 from anyio import CancelScope
 from pydantic import BaseModel
-from sqlalchemy import inspect, or_, select, true, update
+from sqlalchemy import inspect, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.ai.catalogue import PriceMap, Provider, line_cost
-from app.ai.types import UNITS, CallContext, ProviderCredential, TextResult
+from app.ai.payer import (
+    OWN_KEYS,
+    ActionOutcome,
+    CallRecord,
+    Payer,
+    Payers,
+    choose_payer,
+)
+from app.ai.types import UNITS, CallContext, ProviderCredential, TextResult, Usage
 from app.core.errors import AppError
-from app.core.ownership import OwnedRepository, unscoped
+from app.core.ownership import OwnedRepository
 from app.db.base import utc_now
 from app.db.models import (
     Action,
@@ -29,6 +38,8 @@ from app.db.models import (
 )
 from app.db.session import WriteSessions, completion_sessions, require_durable_commit
 from app.db.types import nusd_to_usd_str
+
+logger = logging.getLogger(__name__)
 
 
 def month_bounds(now: datetime) -> tuple[datetime, datetime]:
@@ -72,12 +83,13 @@ class MeteredResult:
 class Attempt:
     ctx: CallContext
     number: int
-    credential_id: UUID
+    credential_id: UUID | None
     provider: str
     credential: ProviderCredential
     streamed: bool
     started: float
-    encrypted_key: bytes = field(repr=False)
+    encrypted_key: bytes | None = field(repr=False)
+    credential_ref: str | None = None
     id: UUID = field(default_factory=uuid4)
     status: Literal["ok", "error", "aborted"] = "aborted"
     error_class: str | None = None
@@ -89,6 +101,7 @@ class Attempt:
             provider=self.provider,
             model=self.credential.model,
             credential_id=self.credential_id,
+            credential_ref=self.credential_ref,
             streamed=self.streamed,
             started_at=utc_now(),
         )
@@ -98,12 +111,102 @@ class PendingAttempt(BaseModel):
     number: int
     provider: str
     model: str
-    credential_id: UUID
+    credential_id: UUID | None
+    credential_ref: str | None = None
     streamed: bool
     started_at: datetime
 
 
 type DispatchCheck = Callable[[AsyncSession, PendingAttempt], Awaitable[None]]
+
+
+async def create_action(
+    session: AsyncSession,
+    owner: UUID,
+    kind: str,
+    project_id: UUID | None = None,
+    *,
+    payers: Payers | None = None,
+    requested: str | None = None,
+) -> Action:
+    payer = await choose_payer(session, owner, payers, requested) if payers else None
+    if payer is None and requested not in (None, OWN_KEYS):
+        raise AppError("ai.payer_unavailable", 422)
+    action = await actions(session, owner).create(
+        project_id=project_id,
+        type=kind,
+        status="running",
+        payer=payer.id if payer is not None else OWN_KEYS,
+    )
+    if payer is not None:
+        try:
+            await payer.open(session, owner, action.id, None)
+        except AppError as exc:
+            if payer.id != OWN_KEYS and exc.code.startswith(
+                ".".join(payer.id.split(".")[:2]) + "."
+            ):
+                raise
+            logger.error("Payer open failed (class=%s)", type(exc).__name__)
+            raise AppError("internal_error", 500) from None
+        except Exception as exc:
+            logger.error("Payer open failed (class=%s)", type(exc).__name__)
+            raise AppError("internal_error", 500) from None
+    return action
+
+
+async def _payer_hook(
+    session: AsyncSession,
+    action: Action,
+    payers: Payers,
+    hook: Callable[[Payer], Awaitable[None]],
+) -> None:
+    if action.payer == OWN_KEYS:
+        return
+    # Flush any outer work before opening the payer's savepoint.
+    await session.flush()
+    try:
+        # The write transaction already owns the SQLite queue and the action lock.
+        # A failure rolls back only the hook, including errors during its flush.
+        async with session.begin_nested():
+            if action.payer not in payers:
+                raise LookupError("Action payer is not installed")
+            await hook(payers[action.payer])
+    except Exception as exc:
+        logger.error(
+            "Payer hook failed for action %s (class=%s)", action.id, type(exc).__name__
+        )
+        await actions(session, action.owner_id).update(action.id, payer_error=True)
+
+
+async def _report_call(
+    session: AsyncSession,
+    action: Action,
+    payers: Payers,
+    row: ModelCall,
+    observation: Usage | None,
+    total: int | None,
+) -> None:
+    if row.credential_ref is not None:
+        record = CallRecord(
+            row.id,
+            row.attempt,
+            row.provider,
+            row.model,
+            row.credential_ref,
+            row.role,
+            row.status,
+            row.error_class,
+            {unit: getattr(observation, unit) for unit in UNITS}
+            if observation
+            else None,
+            total,
+        )
+        await _payer_hook(
+            session,
+            action,
+            payers,
+            lambda payer: payer.settled(session, action.owner_id, action.id, record),
+        )
 
 
 async def record_unfinished_attempt(
@@ -112,7 +215,7 @@ async def record_unfinished_attempt(
     pending: PendingAttempt,
     *,
     identifier: UUID | None = None,
-) -> UUID:
+) -> ModelCall:
     repository = calls(session, ctx.user)
     if identifier is None:
         # The legacy scene manifest only carried the action and attempt number.
@@ -124,10 +227,10 @@ async def record_unfinished_attempt(
             ),
         )
         if existing:
-            return existing[0].id
+            return existing[0]
     # The request may have reached the provider. The process lost the outcome.
     elapsed_ms = int((utc_now() - pending.started_at).total_seconds() * 1000)
-    row = await repository.create(
+    return await repository.create(
         id=identifier or uuid4(),
         action_id=ctx.action_id,
         project_id=ctx.project_id,
@@ -135,6 +238,7 @@ async def record_unfinished_attempt(
         provider=pending.provider,
         model=pending.model,
         credential_id=pending.credential_id,
+        credential_ref=pending.credential_ref,
         role=ctx.role,
         streamed=pending.streamed,
         status="aborted",
@@ -144,7 +248,6 @@ async def record_unfinished_attempt(
         usage_reported=False,
         usage_complete=False,
     )
-    return row.id
 
 
 async def lock_pending_call(
@@ -159,12 +262,15 @@ async def lock_pending_call(
 
 
 async def settle_abandoned_attempt(
-    repository: OwnedRepository[ModelCallPending], identifier: UUID
-) -> ModelCallPending | None:
+    repository: OwnedRepository[ModelCallPending],
+    identifier: UUID,
+    action: Action,
+    payers: Payers,
+) -> None:
     row = await lock_pending_call(repository, identifier)
     if row is None:
-        return None
-    await record_unfinished_attempt(
+        return
+    call = await record_unfinished_attempt(
         repository.session,
         CallContext(row.owner_id, row.action_id, row.project_id, row.role),
         PendingAttempt(
@@ -172,48 +278,47 @@ async def settle_abandoned_attempt(
             provider=row.provider,
             model=row.model,
             credential_id=row.credential_id,
+            credential_ref=row.credential_ref,
             streamed=row.streamed,
             started_at=row.created_at,
         ),
         identifier=row.id,
     )
     await repository.delete_rows(ModelCallPending.id == row.id)
-    return row
+    await _report_call(repository.session, action, payers, call, None, None)
 
 
 async def settle_action_attempts(
-    session: AsyncSession, owner: UUID, action_id: UUID
+    session: AsyncSession, action: Action, payers: Payers
 ) -> None:
-    repository = pending_calls(session, owner)
+    repository = pending_calls(session, action.owner_id)
     rows = await repository.list(
-        limit=None, extra=(ModelCallPending.action_id == action_id,)
+        limit=None, extra=(ModelCallPending.action_id == action.id,)
     )
     for row in rows:
-        await settle_abandoned_attempt(repository, row.id)
+        await settle_abandoned_attempt(repository, row.id, action, payers)
 
 
 async def recover_pending_calls(
-    session: AsyncSession, owners: Iterable[UUID] | None = None
+    session: AsyncSession,
+    owners: Iterable[UUID] | None = None,
+    *,
+    payers: Payers,
 ) -> None:
     if owners is None:
         owners = await session.scalars(select(User.id))
     for owner in owners:
         repository = pending_calls(session, owner)
-        interrupted_actions: set[UUID] = set()
-        for pending in await repository.list(limit=None):
-            if (
-                row := await settle_abandoned_attempt(repository, pending.id)
-            ) is not None:
-                interrupted_actions.add(row.action_id)
-        if interrupted_actions:
-            running = OwnedRepository(
-                session, Action, owner, Action.status == "running"
-            )
-            rows = await running.list(
-                limit=None, extra=(Action.id.in_(interrupted_actions),)
-            )
-            await running.update_many(
-                (row.id for row in rows), status="interrupted", finished_at=utc_now()
+        for action_id in dict.fromkeys(
+            pending.action_id for pending in await repository.list(limit=None)
+        ):
+            await finish_action(
+                session,
+                owner,
+                action_id,
+                "interrupted",
+                finished_at=utc_now(),
+                payers=payers,
             )
 
 
@@ -224,13 +329,35 @@ async def finish_action(
     status: str,
     *,
     finished_at: datetime,
+    payers: Payers,
     settle_pending: bool = True,
 ) -> None:
-    await actions(session, owner).update(
-        action_id, status=status, finished_at=finished_at
-    )
+    repository = actions(session, owner)
+    action = await repository.get(action_id, for_update=True)
     if settle_pending:
-        await settle_action_attempts(session, owner, action_id)
+        await settle_action_attempts(session, action, payers)
+    elif action.payer != OWN_KEYS and await pending_calls(session, owner).list(
+        limit=1, extra=(ModelCallPending.action_id == action_id,)
+    ):
+        # Project deletion stops the producer after commit. Let it finish saving
+        # the usage it has in memory before closing the payer's action.
+        return
+    if action.status != "running":
+        return
+    await repository.update(action_id, status=status, finished_at=finished_at)
+    if action.payer != OWN_KEYS:
+        from app.ai.usage_totals import CostTotals, action_cost_totals
+
+        totals = (await action_cost_totals(session, owner, [action_id])).get(
+            action_id, CostTotals()
+        )
+        outcome = ActionOutcome(status, totals.known_nusd, totals.unknown_cost_calls)
+        await _payer_hook(
+            session,
+            action,
+            payers,
+            lambda payer: payer.close(session, owner, action_id, outcome),
+        )
 
 
 class Metering:
@@ -244,6 +371,7 @@ class Metering:
         self.write = write
         self.completion = completion_sessions(write)
         self.prices = prices
+        self.payers: Payers = {}
         self._commits: set[Task[Any]] = set()
         self._open_actions: set[Event] = set()
 
@@ -265,15 +393,22 @@ class Metering:
 
     async def close_action(self, user: UUID, action_id: UUID, status: str) -> None:
         async with self.completion.begin() as session:
-            await finish_action(session, user, action_id, status, finished_at=utc_now())
+            await finish_action(
+                session,
+                user,
+                action_id,
+                status,
+                finished_at=utc_now(),
+                payers=self.payers,
+            )
 
-    @asynccontextmanager
-    async def open_action(
+    async def _insert_action(
         self,
         user: UUID,
-        type: str,
-        project_id: UUID | None = None,
-    ) -> AsyncIterator[Action]:
+        kind: str,
+        project_id: UUID | None,
+        payer: str | None,
+    ) -> Action:
         async with self.write.begin() as session:
             if project_id is not None:
                 await OwnedRepository(
@@ -282,29 +417,56 @@ class Metering:
                     user,
                     Project.deleted_at.is_(None),
                 ).get(project_id)
-            row = await actions(session, user).create(
-                project_id=project_id, type=type, status="running"
+            return await create_action(
+                session,
+                user,
+                kind,
+                project_id,
+                payers=self.payers,
+                requested=payer,
             )
+
+    @asynccontextmanager
+    async def open_action(
+        self,
+        user: UUID,
+        type: str,
+        project_id: UUID | None = None,
+        *,
+        payer: str | None = None,
+    ) -> AsyncIterator[Action]:
         status = "failed"
         done = Event()
         self._open_actions.add(done)
+        row = None
         try:
+            with CancelScope(shield=True):
+                opening = self.track(self._insert_action(user, type, project_id, payer))
+                try:
+                    row = await shield(opening)
+                except CancelledError:
+                    # Learn whether the open committed before releasing its reservation.
+                    row = await shield(opening)
+                    raise
+            assert row is not None
             yield row
             status = "succeeded"
         except (CancelledError, GeneratorExit):
             status = "interrupted"
             raise
         finally:
-            with CancelScope(shield=True):
-                task = self.track(self.close_action(user, row.id, status))
-                try:
-                    await shield(task)
-                except CancelledError:
-                    await shield(task)
-                    raise
-                finally:
-                    done.set()
-                    self._open_actions.discard(done)
+            try:
+                if row is not None:
+                    with CancelScope(shield=True):
+                        task = self.track(self.close_action(user, row.id, status))
+                        try:
+                            await shield(task)
+                        except CancelledError:
+                            await shield(task)
+                            raise
+            finally:
+                done.set()
+                self._open_actions.discard(done)
 
     async def record(self, attempt: Attempt) -> tuple[UUID, int | None]:
         finished = utc_now()
@@ -314,6 +476,9 @@ class Metering:
         observation = credential.usage
         complete = observation is not None and observation.billable_counts_complete
         async with self.completion.begin() as session:
+            action = await actions(session, ctx.user).get(
+                ctx.action_id, for_update=True
+            )
             pending = pending_calls(session, ctx.user)
             if await lock_pending_call(pending, attempt.id) is None:
                 # A recovery transaction already owns this immutable call ID.
@@ -329,6 +494,7 @@ class Metering:
                 provider=attempt.provider,
                 model=credential.model,
                 credential_id=attempt.credential_id,
+                credential_ref=attempt.credential_ref,
                 role=ctx.role,
                 streamed=attempt.streamed,
                 status=attempt.status,
@@ -360,7 +526,7 @@ class Metering:
                         cost_nusd=cost,
                         created_at=finished,
                     )
-            if attempt.invalidate:
+            if attempt.invalidate and attempt.credential_id is not None:
                 try:
                     await OwnedRepository(
                         session,
@@ -375,6 +541,7 @@ class Metering:
                     if exc.code != "not_found":
                         raise
             await pending.delete_rows(ModelCallPending.id == row.id)
+            await _report_call(session, action, self.payers, row, observation, total)
             return row.id, total
 
     async def dispatch(
@@ -406,6 +573,7 @@ class Metering:
                     provider=pending.provider,
                     model=pending.model,
                     credential_id=pending.credential_id,
+                    credential_ref=pending.credential_ref,
                     role=ctx.role,
                     streamed=pending.streamed,
                     created_at=pending.started_at,
@@ -428,6 +596,8 @@ async def interrupt_stale_actions(
     engine: AsyncEngine,
     writer: WriteSessions,
     minutes: int,
+    *,
+    payers: Payers,
 ) -> None:
     async with engine.connect() as connection:
         exists = await connection.run_sync(
@@ -436,19 +606,28 @@ async def interrupt_stale_actions(
     if exists:
         now = utc_now()
         async with writer.begin() as session:
-            with unscoped("mark stale actions interrupted"):
-                await session.execute(
-                    update(Action)
-                    .where(
+            for owner in await session.scalars(select(User.id)):
+                stale = await actions(session, owner).list(
+                    limit=None,
+                    extra=(
                         Action.status == "running",
                         or_(
-                            # Playground and key tests are local to the old process.
                             Action.type == "playground",
+                            # Reservations from the old process cannot resume.
+                            Action.payer != OWN_KEYS,
                             Action.created_at <= now - timedelta(minutes=minutes),
                         ),
-                    )
-                    .values(status="interrupted", finished_at=now)
+                    ),
                 )
+                for action in stale:
+                    await finish_action(
+                        session,
+                        owner,
+                        action.id,
+                        "interrupted",
+                        finished_at=now,
+                        payers=payers,
+                    )
 
 
 @dataclass(frozen=True)

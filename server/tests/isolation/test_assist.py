@@ -640,7 +640,7 @@ async def test_restart_interrupts_queued_and_running(
             )
             identifiers.append(row.id)
     async with ai.meter.write.begin() as session:
-        await interrupt_stale_runs(session)
+        await interrupt_stale_runs(session, payers={})
         repo = project_runs(session, owner, project_id)
         for identifier in identifiers:
             run = await repo.get(identifier)

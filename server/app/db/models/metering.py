@@ -9,6 +9,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -37,6 +38,8 @@ class Action(OwnedMixin, Base):
     type: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(16))
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    payer: Mapped[str] = mapped_column(Text, server_default="own_keys")
+    payer_error: Mapped[bool] = mapped_column(server_default=false())
 
 
 class ModelCall(AppendOnlyMixin, OwnedMixin, Base):
@@ -61,6 +64,10 @@ class ModelCall(AppendOnlyMixin, OwnedMixin, Base):
             ["credential_id", "owner_id"], ["credentials.id", "credentials.owner_id"]
         ),
         CheckConstraint("status IN ('ok', 'error', 'aborted')", name="status"),
+        CheckConstraint(
+            "(credential_id IS NULL) <> (credential_ref IS NULL)",
+            name="credential_source",
+        ),
     )
 
     action_id: Mapped[UUID]
@@ -68,7 +75,8 @@ class ModelCall(AppendOnlyMixin, OwnedMixin, Base):
     attempt: Mapped[int]
     provider: Mapped[str] = mapped_column(String(32))
     model: Mapped[str] = mapped_column(Text)
-    credential_id: Mapped[UUID]
+    credential_id: Mapped[UUID | None]
+    credential_ref: Mapped[str | None] = mapped_column(String(64))
     role: Mapped[str | None] = mapped_column(Text)
     streamed: Mapped[bool]
     status: Mapped[str] = mapped_column(String(16))
@@ -94,6 +102,10 @@ class ModelCallPending(OwnedMixin, Base):
         ForeignKeyConstraint(
             ["credential_id", "owner_id"], ["credentials.id", "credentials.owner_id"]
         ),
+        CheckConstraint(
+            "(credential_id IS NULL) <> (credential_ref IS NULL)",
+            name="credential_source",
+        ),
     )
 
     action_id: Mapped[UUID]
@@ -101,7 +113,8 @@ class ModelCallPending(OwnedMixin, Base):
     attempt: Mapped[int]
     provider: Mapped[str] = mapped_column(String(32))
     model: Mapped[str] = mapped_column(Text)
-    credential_id: Mapped[UUID]
+    credential_id: Mapped[UUID | None]
+    credential_ref: Mapped[str | None] = mapped_column(String(64))
     role: Mapped[str | None] = mapped_column(Text)
     streamed: Mapped[bool]
 

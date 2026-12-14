@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
+from app.ai.router import AiRouter
 from app.ai.usage_totals import CostTotals, call_cost_totals
 from app.core.auth import CurrentUser
 from app.core.errors import AppError
@@ -396,8 +397,13 @@ async def restore_scene(
 
 
 @router.post("/{scene_id}/erase", status_code=204)
-async def erase_scene(scene_id: UUID, data: SceneRevision, store: WriteStore) -> None:
-    await SceneVersions(store).erase_deleted_scene(scene_id, revision=data.revision)
+async def erase_scene(
+    scene_id: UUID, data: SceneRevision, store: WriteStore, request: Request
+) -> None:
+    ai: AiRouter = request.app.state.ai
+    await SceneVersions(store).erase_deleted_scene(
+        scene_id, payers=ai.meter.payers, revision=data.revision
+    )
 
 
 @router.get("/{scene_id}/draft")

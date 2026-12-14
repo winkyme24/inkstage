@@ -93,6 +93,7 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 ### 2. All AI calls go through `app/ai/`
 - Nothing outside `app/ai/` may import a provider SDK (`anthropic`, `openai`, …) or call a provider HTTP API. This is enforced by ruff's banned-import rule; do not add ignores outside `app/ai/providers/`.
 - Every model call carries a **call context**: user, action id, and project and crew role if any. Calls without context fail.
+- The action fixes its payer at creation, and the core alone routes and meters every call while giving the payer only text-free accounting data.
 - Business code asks for a **capability and tier**, never a model ID:
   - *capability*: `text` (later `image`, `audio`, `video`, `3d`)
   - *tier*: `fast` or `strong`
