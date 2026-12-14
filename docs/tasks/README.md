@@ -75,6 +75,7 @@
 | --- | --- |
 | Extension loader and backend surface | [Task 091](091-extension-loader.md). |
 | Extension data | [Task 092](092-extension-data.md). |
+| The identity interface | [Task 094](094-identity-interface.md). |
 | Frontend and packaging | See the [frontend build order](../design/frontend.md#13-build-order). |
 | Scene workbench | See the [workbench build order](../design/scene-workbench.md#14-build-order). |
 | Novel text and Markdown, T1 | [PR #115](https://github.com/winkyme24/inkstage/pull/115) is in review. |
