@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import Uuid, case, literal, true
 from sqlalchemy.orm import defer, load_only
 
+from app.ai.payer import Payers
 from app.core.errors import AppError
 from app.core.ownership import OwnedRepository
 from app.core.user_text import STORED_TEXT
@@ -764,7 +765,7 @@ class SceneVersions:
         await self._wipe(scene_id, version_id)
 
     async def erase_deleted_scene(
-        self, scene_id: UUID, *, revision: int | None = None
+        self, scene_id: UUID, *, payers: Payers, revision: int | None = None
     ) -> None:
         """Erase the scene's writing in every format, keeping its bookkeeping."""
         await self.store.lock()
@@ -848,5 +849,5 @@ class SceneVersions:
                     )
                 continue
             if run.status in {"queued", "running"}:
-                await complete(repo, run, "interrupted")
+                await complete(repo, run, "interrupted", payers=payers)
             await erase(repo, run)

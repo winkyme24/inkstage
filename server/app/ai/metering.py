@@ -129,16 +129,21 @@ async def create_action(
     payers: Payers | None = None,
     requested: str | None = None,
 ) -> Action:
-    identifier = uuid4()
-    payer_id = OWN_KEYS
-    if payers:
-        payer = await choose_payer(session, owner, payers, requested)
-        payer_id = payer.id
+    payer = await choose_payer(session, owner, payers, requested) if payers else None
+    if payer is None and requested not in (None, OWN_KEYS):
+        raise AppError("ai.payer_unavailable", 422)
+    action = await actions(session, owner).create(
+        project_id=project_id,
+        type=kind,
+        status="running",
+        payer=payer.id if payer is not None else OWN_KEYS,
+    )
+    if payer is not None:
         try:
-            await payer.open(session, owner, identifier, None)
+            await payer.open(session, owner, action.id, None)
         except AppError as exc:
-            if payer_id != OWN_KEYS and exc.code.startswith(
-                ".".join(payer_id.split(".")[:2]) + "."
+            if payer.id != OWN_KEYS and exc.code.startswith(
+                ".".join(payer.id.split(".")[:2]) + "."
             ):
                 raise
             logger.error("Payer open failed (class=%s)", type(exc).__name__)
@@ -146,21 +151,13 @@ async def create_action(
         except Exception as exc:
             logger.error("Payer open failed (class=%s)", type(exc).__name__)
             raise AppError("internal_error", 500) from None
-    elif requested not in (None, OWN_KEYS):
-        raise AppError("ai.payer_unavailable", 422)
-    return await actions(session, owner).create(
-        id=identifier,
-        project_id=project_id,
-        type=kind,
-        status="running",
-        payer=payer_id,
-    )
+    return action
 
 
 async def _payer_hook(
     session: AsyncSession,
     action: Action,
-    payers: Payers | None,
+    payers: Payers,
     hook: Callable[[Payer], Awaitable[None]],
 ) -> None:
     if action.payer == OWN_KEYS:
@@ -171,7 +168,7 @@ async def _payer_hook(
         # The write transaction already owns the SQLite queue and the action lock.
         # A failure rolls back only the hook, including errors during its flush.
         async with session.begin_nested():
-            if payers is None or action.payer not in payers:
+            if action.payer not in payers:
                 raise LookupError("Action payer is not installed")
             await hook(payers[action.payer])
     except Exception as exc:
@@ -184,7 +181,7 @@ async def _payer_hook(
 async def _report_call(
     session: AsyncSession,
     action: Action,
-    payers: Payers | None,
+    payers: Payers,
     row: ModelCall,
     observation: Usage | None,
     total: int | None,
@@ -268,7 +265,7 @@ async def settle_abandoned_attempt(
     repository: OwnedRepository[ModelCallPending],
     identifier: UUID,
     action: Action,
-    payers: Payers | None,
+    payers: Payers,
 ) -> None:
     row = await lock_pending_call(repository, identifier)
     if row is None:
@@ -292,7 +289,7 @@ async def settle_abandoned_attempt(
 
 
 async def settle_action_attempts(
-    session: AsyncSession, action: Action, payers: Payers | None
+    session: AsyncSession, action: Action, payers: Payers
 ) -> None:
     repository = pending_calls(session, action.owner_id)
     rows = await repository.list(
@@ -306,7 +303,7 @@ async def recover_pending_calls(
     session: AsyncSession,
     owners: Iterable[UUID] | None = None,
     *,
-    payers: Payers | None = None,
+    payers: Payers,
 ) -> None:
     if owners is None:
         owners = await session.scalars(select(User.id))
@@ -332,8 +329,8 @@ async def finish_action(
     status: str,
     *,
     finished_at: datetime,
+    payers: Payers,
     settle_pending: bool = True,
-    payers: Payers | None = None,
 ) -> None:
     repository = actions(session, owner)
     action = await repository.get(action_id, for_update=True)
@@ -600,7 +597,7 @@ async def interrupt_stale_actions(
     writer: WriteSessions,
     minutes: int,
     *,
-    payers: Payers | None = None,
+    payers: Payers,
 ) -> None:
     async with engine.connect() as connection:
         exists = await connection.run_sync(

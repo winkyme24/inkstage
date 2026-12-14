@@ -924,10 +924,10 @@ async def test_restart_never_replays_committed_queued_run(
             ),
         )
     async with ai.meter.write.begin() as session:
-        await recover_pending_calls(session)
-        await interrupt_stale_runs(session)
-        await recover_pending_calls(session)
-        await interrupt_stale_runs(session)
+        await recover_pending_calls(session, payers=ai.meter.payers)
+        await interrupt_stale_runs(session, payers=ai.meter.payers)
+        await recover_pending_calls(session, payers=ai.meter.payers)
+        await interrupt_stale_runs(session, payers=ai.meter.payers)
     result = await terminal(client, f"{PREFIX.format(project_id=project)}/{orphan.id}")
     assert result["status"] == "interrupted"
     active = await terminal(

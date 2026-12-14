@@ -21,8 +21,6 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["id", "owner_id"],
             ["actions.id", "actions.owner_id"],
-            deferrable=True,
-            initially="DEFERRED",
         ),
     )
     op.create_index(

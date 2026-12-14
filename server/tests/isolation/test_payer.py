@@ -55,6 +55,7 @@ from tests.isolation.test_extension_data import (
     assert_route_coverage,
 )
 from tests.isolation.test_isolation import create_project
+from tests.isolation.test_scene_api import make_scene
 from tests.payer_sample import LEDGER, SAMPLE_KEY, PayerSample, map_ledger
 from tests.test_extension_loader import TestEntryPoint, install
 from tests.test_identities import login
@@ -285,6 +286,37 @@ async def test_payer_credential_availability_is_per_model(
     assert (call.ref, call.model, call.attempt) == ("sample-slot", "second", 1)
 
 
+async def test_payer_slots_failure_is_sanitized(
+    app: FastAPI,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    sample: PayerSample,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ai: AiRouter = app.state.ai
+    payer = sample.payer
+    slots = AsyncMock(side_effect=RuntimeError(SAMPLE_KEY))
+    monkeypatch.setattr(payer, "slots", slots)
+    user = await account_factory()
+    await login(client, user.email)
+    await add_credential(client)
+    ai.adapters = {"anthropic": FakeAdapter(ANSWER, OBSERVED)}
+
+    response = await client.post(
+        "/api/playground/generate", json={**BODY, "payer": payer.id}
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "ai.payer_unavailable"
+    slots.assert_awaited_once()
+    assert "Payer slots failed (class=RuntimeError)" in caplog.text
+    assert SAMPLE_KEY not in response.text + caplog.text
+    async with ai.meter.read() as session:
+        assert not await calls(session, user.id).list()
+    assert payer.observed == [ActionOutcome("failed", 0, 0)]
+
+
 @pytest.mark.parametrize("pending", [False, True])
 async def test_restart_settles_and_closes_before_extension_startup(
     app: FastAPI,
@@ -387,6 +419,7 @@ async def test_cancel_after_action_insert_closes_reservation(
         "delete",
         "delete_after_response",
         "delete_after_record",
+        "erase_scene",
         "shutdown",
         "spawn_failed",
     ],
@@ -444,14 +477,16 @@ async def test_run_endings(
 
         monkeypatch.setattr(app.state.runner, "spawn", fail_spawn)
     path = f"/api/projects/{project}/assist/runs"
-    created = await client.post(
-        path,
-        json={
-            "tool": "free_question",
-            "input": {"question": "What is next?"},
-            "payer": sample.payer.id,
-        },
-    )
+    body: dict[str, object] = {
+        "tool": "free_question",
+        "input": {"question": "What is next?"},
+        "payer": sample.payer.id,
+    }
+    scene = None
+    if ending == "erase_scene":
+        scene = await make_scene(client, project)
+        body.update(tool="scene_approaches", anchor={"scene_id": scene["id"]}, input={})
+    created = await client.post(path, json=body)
     if ending == "spawn_failed":
         assert created.status_code == 500
         assert created.json()["error"]["code"] == "internal_error"
@@ -472,6 +507,20 @@ async def test_run_endings(
                     )
             if ending == "cancel":
                 assert (await client.post(f"{path}/{run_id}/cancel")).status_code == 200
+            elif scene is not None:
+                scene_url = f"/api/projects/{project}/scenes/{scene['id']}"
+                revision = scene["revision"]
+                assert (
+                    await client.delete(scene_url, params={"revision": revision})
+                ).status_code == 200
+                assert (
+                    await client.post(
+                        f"{scene_url}/erase", json={"revision": revision + 1}
+                    )
+                ).status_code == 204
+                [aborted, closed] = sample.payer.observed
+                assert isinstance(aborted, CallRecord) and aborted.status == "aborted"
+                assert closed == ActionOutcome("interrupted", 0, 1)
             elif ending.startswith("delete"):
                 assert (
                     await client.delete(f"/api/projects/{project}")

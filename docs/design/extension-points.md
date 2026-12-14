@@ -148,7 +148,7 @@ What a payer must do in return:
 - In `open`, `settled` and `close` it uses only the session it is given, writes only its own tables, makes no network call and does not wait. A payer whose ledger lives elsewhere writes an outbox row here and sends it later.
 - Only `open` may refuse, with an `AppError` under the extension's prefix. If `settled` or `close` raises, the core rolls back that payer's part alone (a savepoint), commits its own record, sets `actions.payer_error`, and logs the error class. The payer repairs such actions from the core's records in its `startup`.
 - Recovery at start-up runs before `startup(core)`. A payer's methods must therefore work as soon as the extension is loaded.
-- `open` takes whatever lock it needs on the user so that two requests cannot reserve the same balance (section 7, rule 8). The core creates the action in the same transaction, after `open` returns.
+- `open` takes whatever lock it needs on the user so that two requests cannot reserve the same balance (section 7, rule 8). The core inserts the action before calling `open` in the same transaction, and rolls back the insert if the payer refuses.
 
 What the core guarantees whatever a payer does:
 

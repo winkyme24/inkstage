@@ -183,7 +183,13 @@ class AiRouter:
                     explicit.credential_id
                 )
                 return payer, [Pair(OwnSlot.from_row(row), explicit.model)], {}
-            slots = await payer.slots(session, ctx.user)
+            try:
+                slots = await payer.slots(session, ctx.user)
+            except Exception as exc:
+                if payer is self.own_keys:
+                    raise
+                logger.warning("Payer slots failed (class=%s)", type(exc).__name__)
+                raise AppError("ai.payer_unavailable", 422) from None
         if payer.id != OWN_KEYS:
             for slot in slots:
                 if (

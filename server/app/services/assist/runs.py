@@ -416,8 +416,8 @@ async def complete(
     run: AssistRun,
     status: TerminalStatus,
     *,
+    payers: Payers,
     settle_pending: bool = True,
-    payers: Payers | None = None,
     **values: object,
 ) -> AssistRun:
     now = utc_now()
@@ -449,8 +449,8 @@ async def interrupt_stale_runs(
     session: AsyncSession,
     owners: Iterable[UUID] | None = None,
     *,
+    payers: Payers,
     settle_pending: bool = True,
-    payers: Payers | None = None,
 ) -> None:
     stale = AssistRun.status.in_(ACTIVE) | AssistRun.manifest["pending_attempt"][
         "number"
@@ -503,7 +503,7 @@ async def interrupt_project_runs(
     owner_id: UUID,
     project_id: UUID,
     *,
-    payers: Payers | None = None,
+    payers: Payers,
 ) -> list[UUID]:
     # The project update blocks new enqueues. Lock each run against finish()
     # so a result either commits before deletion or leaves the run interrupted.
