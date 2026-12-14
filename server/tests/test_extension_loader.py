@@ -60,6 +60,16 @@ def test_migration_cli_uses_loader_validation(
         ("api", EXTENSION_API - 1, "incompatible API version"),
         ("identity", None, "identity must be callable"),
         ("identity", object, "identity.current_user must be callable"),
+        (
+            "audit_actions",
+            lambda: frozenset({"x.other.account.created"}),
+            "audit actions must use their extension's",
+        ),
+        (
+            "audit_actions",
+            lambda: frozenset({"x.sample." + "a" * 64}),
+            "audit actions must use their extension's",
+        ),
         ("migrations", lambda: Path("migrations"), "Alembic directory"),
         ("stores_project_data", None, "must be a boolean"),
         ("interrupt_project", None, "interrupt_project must be callable"),

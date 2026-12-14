@@ -9,7 +9,7 @@ from app.db.models import Entity, OutlineNode, ProjectRule
 from app.services.assist.runs import project_runs, run_items
 from app.services.outline import OutlineStore, outline_branches, outline_tree
 from app.services.projects import ProjectChildRepository, project_writer
-from tests.accounts.conftest import AccountFactory
+from tests.isolation.registry import AccountFactory
 from tests.isolation.test_assist import (
     ADOPTIONS,
     ANSWER,
@@ -448,7 +448,7 @@ async def test_adopt_hides_other_users_and_projects(
         )
     ).status_code == 404
     other = await account_factory()
-    await login(client, other.email)
+    await login(client, other.id)
     own_project = await project(client)
     for target in (endpoint, endpoint.replace(str(project_id), str(own_project))):
         assert (

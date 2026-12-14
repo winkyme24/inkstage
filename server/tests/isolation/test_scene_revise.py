@@ -464,7 +464,7 @@ async def test_base_is_scoped_and_stale_draft_fails_before_dispatch(
     assert failed["error"]["code"] == "revision_conflict"
     assert await send(client, "GET", f"{scene_url}/versions") == []
     visitor = await account_factory()
-    await login(client, visitor.email)
+    await login(client, visitor.id)
     await enqueue_scene(
         client,
         project,

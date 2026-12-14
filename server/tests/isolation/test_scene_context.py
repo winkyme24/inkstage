@@ -437,7 +437,7 @@ async def test_writing_revision_is_independent_and_owner_scoped(
     await send(client, "PUT", url, status=409, json=writing)
     other = await account_factory()
     client.cookies.clear()
-    await login(client, other.email)
+    await login(client, other.id)
     await send(client, "GET", url, status=404)
     await send(client, "PUT", url, status=404, json=writing)
 

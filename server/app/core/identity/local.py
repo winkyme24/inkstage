@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, BeforeValidator, Field, SecretStr
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette._utils import get_route_path
@@ -19,6 +19,7 @@ from app.core.auth import CurrentUser, LocaleChange, mark_onboarded, set_locale
 from app.core.config import Settings
 from app.core.download_tickets import DownloadTickets
 from app.core.errors import AppError
+from app.core.identity import _store_session, revoke_session, revoke_sessions
 from app.core.permissions import Role
 from app.core.security import LoginThrottle, Passwords, token_digest
 from app.core.user_text import reject_controls
@@ -285,19 +286,19 @@ async def _locked_owner(identity: LocalOwner, session: AsyncSession) -> User:
     return owner
 
 
-def _start_session(
+async def _start_session(
     identity: LocalOwner, session: AsyncSession, owner: User, response: Response
 ) -> SessionOutput:
     assert identity.cookie_name is not None
     token, key = token_urlsafe(32), token_urlsafe(32)
     ttl = identity.settings.session_ttl_days * 24 * 60 * 60
-    session.add(
-        LoginSession(
-            user_id=owner.id,
-            token_hash=token_digest(token),
-            key_hash=identity.session_key_digest(key),
-            expires_at=utc_now() + timedelta(seconds=ttl),
-        )
+    # Local ownership includes a legacy administrator whose old sign-in was disabled.
+    await _store_session(
+        session,
+        owner.id,
+        token_hash=token_digest(token),
+        key_hash=identity.session_key_digest(key),
+        expires_at=utc_now() + timedelta(seconds=ttl),
     )
     response.set_cookie(
         identity.cookie_name,
@@ -338,7 +339,7 @@ async def exchange(
                 challenge=identity.issue_handoff(password_step=True),
                 show_adopted_password=owner.local_show_adopted_password,
             )
-        return _start_session(identity, writer, owner, response)
+        return await _start_session(identity, writer, owner, response)
 
 
 def _source_address(request: Request) -> str:
@@ -409,7 +410,7 @@ async def unlock(
             handoff = identity.find_handoff(data.challenge or "", password_step=True)
             identity.handoffs.remove(handoff)
         owner.local_show_adopted_password = False
-        return _start_session(identity, writer, owner, response)
+        return await _start_session(identity, writer, owner, response)
 
 
 def _settings(user: User) -> LocalSettings:
@@ -465,12 +466,7 @@ async def close_session(
     if lock and not owner.password_hash:
         raise AppError("auth.local_password_required", 422)
     session_id = await _active_session(request, session)
-    await session.execute(
-        delete(LoginSession).where(
-            LoginSession.id == session_id,
-            LoginSession.user_id == user.id,
-        )
-    )
+    await revoke_session(session, user.id, session_id)
     response.delete_cookie(
         identity.cookie_name,
         httponly=True,
@@ -538,8 +534,5 @@ async def save_password(
     owner.password_hash = password_hash
     owner.must_change_password = False
     owner.local_show_adopted_password = False
-    sessions = delete(LoginSession).where(LoginSession.user_id == owner.id)
-    if keep_session_id is not None:
-        sessions = sessions.where(LoginSession.id != keep_session_id)
-    await session.execute(sessions)
+    await revoke_sessions(session, owner.id, except_id=keep_session_id)
     audit.record(session, owner.id, action, "user", owner.id, {})

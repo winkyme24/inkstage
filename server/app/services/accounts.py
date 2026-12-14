@@ -1,11 +1,10 @@
-from uuid import UUID
-
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit
 from app.core.errors import AppError
+from app.core.identity import revoke_sessions
 from app.core.permissions import (
     Account,
     Role,
@@ -15,7 +14,7 @@ from app.core.permissions import (
     password_reset_requires_change,
 )
 from app.core.security import Passwords
-from app.db.models.accounts import LoginSession, Status, User
+from app.db.models.accounts import Status, User
 
 
 def normalize_email(email: str) -> str:
@@ -83,15 +82,6 @@ async def create_account(
         {"fields": ["email", "role", "display_name", "must_change_password"]},
     )
     return user
-
-
-async def revoke_sessions(
-    session: AsyncSession, user_id: UUID, except_id: UUID | None = None
-) -> None:
-    query = delete(LoginSession).where(LoginSession.user_id == user_id)
-    if except_id is not None:
-        query = query.where(LoginSession.id != except_id)
-    await session.execute(query)
 
 
 async def set_role(

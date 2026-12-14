@@ -12,8 +12,8 @@ from app.ai.types import ProviderCredential, TextRequest, TextResult
 from app.api import projects
 from app.db.models import Entity, Idea, Project, ProjectRule
 from app.services.assist.runs import AssistService, RunCreate, create_run
-from tests.accounts.conftest import AccountFactory
 from tests.async_wait import wait_with_active_timeout
+from tests.isolation.registry import AccountFactory
 from tests.test_identities import login
 
 from .test_adoption import item_path, make_node, outline_url
@@ -58,7 +58,7 @@ async def test_record_trash_and_concurrent_restore(
     model: type[Project | Entity | Idea | ProjectRule],
 ) -> None:
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     resource = REGISTRY[model]
     path = resource.collection
     if resource.parent is not None:
@@ -108,7 +108,7 @@ async def test_record_trash_and_concurrent_restore(
         ).status_code == 404
 
     other_owner = await account_factory()
-    await login(client, other_owner.email)
+    await login(client, other_owner.id)
     other_trash = await client.get(path, params={"deleted": True})
     if model is Project:
         assert other_trash.status_code == 200 and other_trash.json() == []
@@ -116,7 +116,7 @@ async def test_record_trash_and_concurrent_restore(
         assert other_trash.status_code == 404
     restore_path = f"{path}/{first['id']}/restore"
     assert (await client.post(restore_path)).status_code == 404
-    await login(client, owner.email)
+    await login(client, owner.id)
 
     results = await asyncio.gather(client.post(restore_path), client.post(restore_path))
     assert sorted(result.status_code for result in results) == [200, 404]
@@ -135,7 +135,7 @@ async def test_project_restore_only_reveals_previously_live_children(
     client: AsyncClient, account_factory: AccountFactory
 ) -> None:
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     project_id = await create_project(client)
     project_path = f"/api/projects/{project_id}"
     children = []

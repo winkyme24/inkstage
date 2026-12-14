@@ -14,7 +14,7 @@ from app.ai.providers.openai_text import OpenAIAdapter
 from app.ai.router import AiRouter
 from app.ai.types import TextAdapter
 from app.core.config import Settings
-from tests.accounts.conftest import AccountFactory
+from tests.isolation.registry import AccountFactory
 from tests.test_ai_adapters import documented_payload, documented_usage
 from tests.test_identities import login
 
@@ -86,7 +86,7 @@ async def configure_credentials(
     provider: Provider,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     for priority in (0, 1):
         key = await client.post(
             "/api/me/credentials",

@@ -50,6 +50,9 @@ class SampleExtension:
             "zh-CN": {f"x.{self.name}.sample": "示例消息。"},
         }
 
+    def audit_actions(self) -> frozenset[str]:
+        return frozenset()
+
     def features(self) -> frozenset[str]:
         return frozenset({"sample"})
 

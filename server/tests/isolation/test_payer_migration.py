@@ -15,7 +15,7 @@ from app.ai.types import CallContext, ProviderCredential
 from app.core.config import Settings
 from app.db.migrations.runner import migration_plan
 from app.db.models import Action, ModelCall, ModelCallPending, UsageEvent
-from tests.accounts.conftest import AccountFactory
+from tests.isolation.registry import AccountFactory
 from tests.isolation.test_ai_metering import OBSERVED, add_credential
 from tests.test_identities import login
 
@@ -30,7 +30,7 @@ async def test_payer_migration_preserves_ledger(
 ) -> None:
     ai: AiRouter = app.state.ai
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     key = await add_credential(client)
     ai.meter.prices = {
         "anthropic": {"sample": {"token_in": "0.001", "token_out": "0.002"}}

@@ -9,11 +9,13 @@ permissions:
 
 jobs:
   backend:
+    name: ${{ matrix.suite == 'core' && format('backend ({0})', matrix.database) || format('installed isolation ({0})', matrix.database) }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         database: [sqlite, postgresql]
+        suite: [core, installed]
     services:
       postgres:
         image: postgres:16
@@ -43,8 +45,11 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - run: uv run ruff check .
+        if: matrix.suite == 'core'
       - run: uv run ruff format --check .
+        if: matrix.suite == 'core'
       - run: uv run mypy app
+        if: matrix.suite == 'core'
       - name: Enable PostgreSQL slow statement and lock wait logging
         if: matrix.database == 'postgresql'
         env:
@@ -63,28 +68,39 @@ jobs:
             -c 'ALTER SYSTEM SET auto_explain.log_timing = on' \
             -c 'ALTER SYSTEM SET auto_explain.log_buffers = on' \
             -c 'SELECT pg_reload_conf()'
-      - name: Check the core suite with an installed extension
+      - name: ${{ matrix.suite == 'core' && 'Check the core suite with an installed extension' || 'Run the full isolation suite with the installed identity' }}
+        env:
+          SUITE: ${{ matrix.suite }}
         run: |
           sample_dir="$(mktemp -d)"
           trap 'rm -rf -- "$sample_dir"' EXIT
           cp -r tests/fixtures/installed_extension "$sample_dir/source"
           uv build --wheel --out-dir "$sample_dir/wheels" "$sample_dir/source"
           uv pip install --no-deps --target "$sample_dir/site" "$sample_dir"/wheels/*.whl
-          PYTHONPATH="$sample_dir/site${PYTHONPATH:+:$PYTHONPATH}" uv run pytest \
-            tests/isolation/installed_extension_check.py \
-            tests/accounts/test_extension_api.py::test_surface_without_extensions \
-            tests/test_api.py::test_openapi_cli_exports_named_api_types \
-            tests/test_extension_loader.py tests/isolation/test_extension_data.py \
-            tests/isolation/test_isolation.py tests/isolation/test_append_only_keys.py \
-            tests/isolation/test_undo_guards.py::test_undo_classification_accounts_for_live_references \
-            tests/isolation/test_payer.py::test_payer_ledger_isolation \
-            tests/isolation/test_assist_migration.py \
-            tests/isolation/test_scenes.py::test_scene_migration_round_trip_with_data \
-            tests/isolation/test_manuscript_reader.py::test_unsupported_or_incomplete_files
+          export PYTHONPATH="$sample_dir/site${PYTHONPATH:+:$PYTHONPATH}"
+          if [[ "$SUITE" == installed ]]; then
+            uv run pytest tests/isolation
+          else
+            uv run pytest tests/isolation/installed_extension_check.py \
+              tests/accounts/test_extension_api.py::test_surface_without_extensions \
+              tests/test_api.py::test_openapi_cli_exports_named_api_types \
+              tests/test_extension_loader.py tests/isolation/test_extension_data.py \
+              tests/isolation/test_isolation.py tests/isolation/test_append_only_keys.py \
+              tests/isolation/test_undo_guards.py::test_undo_classification_accounts_for_live_references \
+              tests/isolation/test_payer.py::test_payer_ledger_isolation \
+              tests/isolation/test_assist_migration.py \
+              tests/isolation/test_scenes.py::test_scene_migration_round_trip_with_data \
+              tests/isolation/test_manuscript_import.py::test_manuscript_receipts_migrate_with_history_and_stay_out_of_bundles \
+              tests/isolation/test_manuscript_reader.py::test_unsupported_or_incomplete_files
+          fi
       - run: uv run pytest
+        if: matrix.suite == 'core'
       - run: uv run alembic upgrade head
+        if: matrix.suite == 'core'
       - run: uv run alembic check
+        if: matrix.suite == 'core'
       - name: Start server and smoke-test health and docs
+        if: matrix.suite == 'core'
         run: |
           export INKSTAGE_MASTER_KEYS="$(uv run python -m app.cli generate-master-key)"
           echo "::add-mask::$INKSTAGE_MASTER_KEYS"

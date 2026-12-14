@@ -2,7 +2,7 @@ import logging
 import re
 from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -24,6 +24,7 @@ from starlette.convertors import (
 )
 
 from app.ai.payer import Payer
+from app.core.audit import ExtensionAudit
 from app.core.auth import get_current_user
 from app.core.i18n import load_messages
 from app.core.identity import Identity
@@ -52,6 +53,7 @@ _METHODS = (
     "features",
     "feature_states",
     "messages",
+    "audit_actions",
     "migrations",
     "identity",
     "payers",
@@ -73,6 +75,7 @@ class LoadedExtension:
     identity: Identity | None
     identity_routers: tuple[APIRouter, ...]
     payers: tuple[Payer, ...] = ()
+    audit_actions: frozenset[str] = frozenset()
 
     async def states(self, user: UUID) -> dict[str, FeatureState]:
         try:
@@ -140,6 +143,22 @@ def _tables() -> set[Table]:
 
 def _prefix(name: str) -> str:
     return f"x_{name}_"
+
+
+def _audit_actions(name: str, actions: frozenset[str]) -> frozenset[str]:
+    prefix = f"x.{name}."
+    if not isinstance(actions, frozenset) or any(
+        not isinstance(action, str)
+        or len(action) > 64
+        or not action.startswith(prefix)
+        or re.fullmatch(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*", action[len(prefix) :])
+        is None
+        for action in actions
+    ):
+        raise _InvalidExtension(
+            "audit actions must use their extension's x.{name}. prefix"
+        )
+    return actions
 
 
 def _extend_messages(
@@ -356,6 +375,7 @@ def discover_extensions() -> tuple[LoadedExtension, ...]:
                 identity,
                 identity_routers,
                 payers,
+                _audit_actions(name, extension.audit_actions()),
             )
             _extend_messages(name, messages, item.messages)
             _register_routes(app, item)
@@ -401,7 +421,10 @@ async def load_extensions(
             for item in loaded:
                 with _checking("startup", item.name):
                     existing = _tables()
-                    await item.extension.startup(core)
+                    actions = _audit_actions(item.name, item.audit_actions)
+                    await item.extension.startup(
+                        replace(core, audit=ExtensionAudit(actions))
+                    )
                     _check_tables(_tables() - existing, (_prefix(item.name),))
                     _check_tables(
                         _tables(), tuple(_prefix(other.name) for other in loaded)

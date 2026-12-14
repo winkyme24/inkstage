@@ -15,8 +15,8 @@ from app.db.models import Entity, EntityRevision
 from app.db.session import make_session_factory
 from app.services.entities import entity_writer, stored_content
 from app.services.entity_data import character_brief
-from tests.accounts.conftest import AccountFactory
 from tests.async_wait import wait_with_active_timeout
+from tests.isolation.registry import AccountFactory
 from tests.test_identities import login
 
 from .test_isolation import create_project
@@ -25,7 +25,7 @@ from .test_isolation import create_project
 @pytest.fixture
 async def entities(client: AsyncClient, account_factory: AccountFactory) -> str:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     return f"/api/projects/{await create_project(client)}/entities"
 
 
@@ -300,7 +300,7 @@ async def test_reference_validation_missing_projection_and_restore(
     other_owner = await account_factory()
     owner_cookies = dict(client.cookies)
     client.cookies.clear()
-    await login(client, other_owner.email)
+    await login(client, other_owner.id)
     foreign = f"/api/projects/{await create_project(client)}/entities"
     foreign_targets = {
         kind: (await create(client, foreign, kind=kind))["id"]
@@ -438,7 +438,7 @@ async def test_postgresql_two_sessions_compete_for_one_revision(
     if engine.dialect.name != "postgresql":
         pytest.skip("SQLite stale writes are covered through the API")
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     project = await create_project(client)
     row = await create(client, f"/api/projects/{project}/entities")
     identifier = UUID(row["id"])
@@ -521,12 +521,12 @@ async def test_database_rejects_wrong_entity_and_revision_ownership(
 ) -> None:
     owner = await account_factory()
     stranger = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     project = await create_project(client)
     sibling = await create_project(client)
     entity = await create(client, f"/api/projects/{project}/entities")
     client.cookies.clear()
-    await login(client, stranger.email)
+    await login(client, stranger.id)
     foreign = await create_project(client)
     with pytest.raises(IntegrityError):
         async with engine.begin() as connection:
