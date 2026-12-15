@@ -11,7 +11,7 @@ from app.services.bundle_data import MAX_BUNDLE_BYTES
 from app.services.bundle_import import parse_bundle
 from app.services.projects import ProjectChildRepository, project_writer
 from tests.test_identities import download as ticketed_download
-from tests.test_identities import login, set_test_locale
+from tests.test_identities import login, preserve_client_session, set_test_locale
 
 from .test_assist import ANSWER, PREFIX, enqueue, option, terminal
 from .test_assist import configured as configured
@@ -484,24 +484,27 @@ async def test_exports_omit_operational_data_and_enforce_scope_ownership(
         nodes=[{"title": "Sample adopted node"}],
     )
     assert adopted["nodes"][0]["origin_item_id"] == item["id"]
-    owner_cookies = dict(client.cookies)
     other = await account_factory(management=True)
-    client.cookies.clear()
-    await login(client, other.id)
-    other_project = await create_project(client)
-    other_path = project_path(other_project)
-    foreign_node = await add(
-        client, f"{other_path}/outline/nodes", title="FOREIGN MANUSCRIPT MARKER"
-    )
-    foreign_entity = await add(
-        client, f"{other_path}/entities", kind="character", name="FOREIGN ENTITY MARKER"
-    )
-    foreign = await client.get(f"{path}/export", params={"format": "bundle"})
-    assert foreign.status_code == 404
-    ticket = await client.post(f"{path}/export/ticket", json={"query": "format=bundle"})
-    assert ticket.status_code == 404
-    client.cookies.clear()
-    client.cookies.update(owner_cookies)
+    with preserve_client_session(client):
+        client.cookies.clear()
+        await login(client, other.id)
+        other_project = await create_project(client)
+        other_path = project_path(other_project)
+        foreign_node = await add(
+            client, f"{other_path}/outline/nodes", title="FOREIGN MANUSCRIPT MARKER"
+        )
+        foreign_entity = await add(
+            client,
+            f"{other_path}/entities",
+            kind="character",
+            name="FOREIGN ENTITY MARKER",
+        )
+        foreign = await client.get(f"{path}/export", params={"format": "bundle"})
+        assert foreign.status_code == 404
+        ticket = await client.post(
+            f"{path}/export/ticket", json={"query": "format=bundle"}
+        )
+        assert ticket.status_code == 404
     for selector in (
         {"scope": "node", "node_id": foreign_node["id"]},
         {"scope": "entities", "entity_id": [card["id"], foreign_entity["id"]]},

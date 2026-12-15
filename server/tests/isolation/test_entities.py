@@ -17,7 +17,7 @@ from app.services.entities import entity_writer, stored_content
 from app.services.entity_data import character_brief
 from tests.async_wait import wait_with_active_timeout
 from tests.isolation.registry import AccountFactory
-from tests.test_identities import login
+from tests.test_identities import login, preserve_client_session
 
 from .test_isolation import create_project
 
@@ -298,16 +298,14 @@ async def test_reference_validation_missing_projection_and_restore(
 ) -> None:
     sibling = f"/api/projects/{await create_project(client)}/entities"
     other_owner = await account_factory()
-    owner_cookies = dict(client.cookies)
-    client.cookies.clear()
-    await login(client, other_owner.id)
-    foreign = f"/api/projects/{await create_project(client)}/entities"
-    foreign_targets = {
-        kind: (await create(client, foreign, kind=kind))["id"]
-        for kind in ("character", "place")
-    }
-    client.cookies.clear()
-    client.cookies.update(owner_cookies)
+    with preserve_client_session(client):
+        client.cookies.clear()
+        await login(client, other_owner.id)
+        foreign = f"/api/projects/{await create_project(client)}/entities"
+        foreign_targets = {
+            kind: (await create(client, foreign, kind=kind))["id"]
+            for kind in ("character", "place")
+        }
     wrong = (await create(client, entities, kind="item"))["id"]
     for source, field, target_kind in (
         ("character", "relations", "character"),

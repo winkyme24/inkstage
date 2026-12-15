@@ -39,7 +39,7 @@ from app.services.projects import project_writer
 from app.services.scene_context_data import SCENE_RUN_TOOLS
 from tests.async_wait import active_timeout, wait_with_active_timeout
 from tests.isolation.registry import AccountFactory
-from tests.test_identities import login, set_test_locale
+from tests.test_identities import login, preserve_client_session, set_test_locale
 
 PREFIX = "/api/projects/{project_id}/assist/runs"
 ADOPTIONS = "/api/projects/{project_id}/assist/adoptions"
@@ -837,16 +837,15 @@ async def test_run_history_costs_and_live_anchor_titles(
         f"/api/projects/{sibling_project}/outline/nodes", "Sample from another project"
     )
     other = await account_factory(management=True)
-    original_cookies = dict(client.cookies)
-    client.cookies.clear()
-    await login(client, other.id)
-    foreign_project = await project(client)
-    foreign = await add_node(
-        f"/api/projects/{foreign_project}/outline/nodes", "Sample from another account"
-    )
-    assert (await client.get(listing)).status_code == 404
-    client.cookies.clear()
-    client.cookies.update(original_cookies)
+    with preserve_client_session(client):
+        client.cookies.clear()
+        await login(client, other.id)
+        foreign_project = await project(client)
+        foreign = await add_node(
+            f"/api/projects/{foreign_project}/outline/nodes",
+            "Sample from another account",
+        )
+        assert (await client.get(listing)).status_code == 404
     async with ai.meter.write.begin() as session:
         repository = project_runs(session, owner, project_id)
         for run, target in ((whole, sibling), (span, foreign)):
