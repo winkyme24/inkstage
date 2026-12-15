@@ -7,6 +7,7 @@ from httpx import AsyncClient
 
 from app.core import download_tickets
 from app.services.bundle_data import BUNDLE_LIST_LIMITS
+from tests.test_identities import preserve_client_session
 
 from .conftest import AccountFactory
 from .test_auth import login
@@ -37,20 +38,19 @@ async def test_ticket_requires_cookie_and_matches_one_session_resource_and_query
     query = "format=markdown&scope=project"
     ticket = await _ticket(client, export, query)
     url = f"{export}?{query}&ticket={ticket}"
-    original_cookie = dict(client.cookies)
     assert len(ticket) == 43
     assert (await client.head(url)).status_code == 405
     redirect = await client.get(f"{export}/?{query}&ticket={ticket}")
     assert redirect.status_code == 307
     assert ticket not in redirect.headers["location"]
-    client.cookies.clear()
-    assert (await client.get(url)).status_code == 401
-    assert (
-        await client.post(export + "/ticket", json={"query": query})
-    ).status_code == 401
-    await login(client, user.email)
-    assert (await client.get(url)).status_code == 403
-    client.cookies.update(original_cookie)
+    with preserve_client_session(client):
+        client.cookies.clear()
+        assert (await client.get(url)).status_code == 401
+        assert (
+            await client.post(export + "/ticket", json={"query": query})
+        ).status_code == 401
+        await login(client, user.email)
+        assert (await client.get(url)).status_code == 403
     for path in (url.replace("markdown", "bundle"), url.replace(export, other_export)):
         refused = await client.get(path)
         assert refused.json()["error"]["code"] == "auth.download_ticket_invalid"

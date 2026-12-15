@@ -16,6 +16,7 @@ from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_enrich_cast import GAP, figure
 from tests.isolation.test_import_outline import marker
 from tests.isolation.test_outline_assist_tools import options
+from tests.test_identities import IsolationIdentity
 
 OUTLINE = "An invented clock slows.\r\nThen the invented bell rings.\n"
 MARKERS = [
@@ -25,20 +26,28 @@ MARKERS = [
 type Configured = tuple[UUID, UUID, Script, AiRouter]
 
 
+@pytest.fixture
+def local_handoff_stub(app: FastAPI, client: AsyncClient) -> None:
+    if not isinstance(app.state.identity, IsolationIdentity):
+        pytest.skip(
+            "The launcher handoff stub requires the built-in isolation identity"
+        )
+
+    @app.post("/api/local/session")
+    async def session(data: dict[str, str]) -> dict[str, str]:
+        assert data == {"token": "sample-launch-handoff"}
+        return {"session_key": "sample-session-key"}
+
+
 async def test_interactive_trial(
+    local_handoff_stub: None,
     client: AsyncClient,
-    app: FastAPI,
     configured: Configured,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     _, _, fake, _ = configured
-
-    @app.post("/api/local/session")
-    async def session(data: dict[str, str]) -> dict[str, str]:
-        assert data == {"token": "sample-launch-handoff"}
-        return {"session_key": "sample-session-key"}
 
     local_files = tmp_path / "local-files"
     local_files.mkdir()

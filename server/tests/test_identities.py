@@ -1,4 +1,5 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from datetime import timedelta
 from importlib import import_module
 from secrets import token_urlsafe
@@ -6,7 +7,7 @@ from uuid import UUID
 
 import pytest
 from fastapi import APIRouter, Request, Response
-from httpx import AsyncClient, QueryParams
+from httpx import AsyncClient, Cookies, QueryParams
 from httpx import Response as HttpResponse
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -140,6 +141,17 @@ async def login(client: AsyncClient, user_id: UUID) -> HttpResponse:
     result = await sign_in(client, user_id)
     assert result.status_code == 200, result.text
     return result
+
+
+@contextmanager
+def preserve_client_session(client: AsyncClient) -> Iterator[None]:
+    cookies = Cookies(client.cookies)
+    headers = client.headers.copy()
+    try:
+        yield
+    finally:
+        client.cookies = cookies
+        client.headers = headers
 
 
 async def set_test_locale(engine: AsyncEngine, user_id: UUID, locale: str) -> None:
