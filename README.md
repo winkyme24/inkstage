@@ -14,92 +14,165 @@
 </p>
 
 <p align="center">
-  <i>A writing workshop for fiction that runs on your own computer:<br>
-  plan a story, find where it will not hold, write and revise it with AI help on your own model keys, and take the finished book with you.</i>
+  <i>A scene-centred workshop for storytellers: AI finds the holes and offers ways through, and the story stays yours.<br>
+  From a first idea to a book and a screenplay, and later to storyboards, images and sound.</i>
 </p>
 
 ---
 
-## What this is
+## The hard part of a novel is not the typing
 
-Inkstage is for people who want to write a novel and are willing to let an AI help, without handing the story over to it. This repository is the **personal edition**: one writer, your own computer, your own model API key. Your manuscript stays in a folder on your machine.
+An AI can produce thousands of words at once. Anyone who has written something long knows that this is not where a book gets stuck:
 
-It is in early development and already usable from start to finish: from a first idea to an exported book.
+- **Stuck halfway.** You know where the story must go, not how to get there. How do you make this turn believable?
+- **Holes you find only at the end.** A character's decision makes no sense; they act on news they could not have had; a setup is never paid off; the climax was not earned.
+- **A chatbot does not remember your story.** You paste the setting again every time. It writes fluently, but not your characters, and when you change an early chapter it cannot tell you what else must change.
+- **You cannot see where the money goes.** What was sent? What did that run cost?
+- **Fear of losing the manuscript, or of being locked in.** One wrong click overwrites days of edits; a story kept on someone else's platform cannot leave with you.
+
+Inkstage is built against exactly these.
+
+## How Inkstage answers them
+
+| The problem | What Inkstage does | Status |
+| --- | --- | --- |
+| Stuck halfway | Point at a place in the outline and ask: how do I get from here to there, how do I make this turn believable, what does this emotion look like as an event, who is missing from the cast. You get several ways through, **each saying why it would hold**. Edit one before adopting it, and undo it if you change your mind | ✅ available |
+| Holes found too late | **Stress test**: reads a stretch of your outline as a sceptical reader and reports a link nobody will believe, a missing cause, a thread never closed, a climax not earned | ✅ available |
+| | **AI review**: several AI reviewers read a scene for logic, motive and convenient coincidence; every point quotes your text and gives its basis | 🚧 in development (web edition) |
+| | **Story ledger**: who knows what and since when, what was promised to the reader, what a change to an earlier chapter affects | 🗓 planned |
+| The AI forgets your story | Characters, places, factions, items and lore are cards; rules are written once and stay in force. Every model run automatically takes along the outline, cards, earlier text and style samples that scene needs | ✅ available |
+| Invisible costs | **See the bill before you pay it**: before each run you see what will be sent, what was cut to fit, and the estimated cost. Each scene has a budget, and a hard ceiling stops a run from spending more than it may. When a provider reports no usage, the cost reads "unknown", never zero | ✅ available |
+| Losing words | Versions are kept, never overwritten; interrupted edits are recovered; deleted projects, outline sections, cards, ideas and rules can be restored; adopted suggestions can be undone | ✅ available |
+| Being locked in | It runs on your own computer and your manuscript stays in your own folder. A whole project exports as one file that opens wherever Inkstage runs; any part exports as Markdown | ✅ available |
 
 ## What you can do today
 
-- **Start on Windows without signing in.** Unzip the package and double-click `Start Inkstage.cmd`. On your first start, choose the interface language, add a model key if you want one, and create a project. Inkstage listens on your computer by default. You can set a start password in Settings, and you need one to allow connections from other computers. [Windows instructions](packaging/windows/Read%20me.txt) · [Windows builds](https://github.com/winkyme24/inkstage/actions/workflows/windows-package.yml)
-- **Plan the story.** Projects, an outline you can nest and reorder, cards for characters, places, factions, items and lore, and a pool for ideas that have no place yet.
-- **Ask for help where you are stuck.** Point at a place in the outline and ask: how do I get from here to there, how do I make this turn believable, what does this emotion look like as an event, who is missing from the cast. You get several ways through. Edit one, adopt it into the outline, and undo it if you change your mind.
-- **Write and revise scenes.** Plan a scene, keep a working draft, save versions that are never overwritten, and choose the text that goes into the book. With a model key you can ask for approaches, a draft, a revision to your instruction, or a continuation, in the style of samples you paste.
-- **Bring a manuscript, leave with a book.** Import Word, plain text or Markdown and check the chapter breaks. Export the book as Word, plain text, Markdown or EPUB.
-- **Adapt to a screenplay.** Turn chosen prose into script form, one scene at a time or up to ten per run; compare, edit and choose versions; export Word or plain text. [Chinese screenplay guide](docs/guide/zh-CN/screenplay.md)
-- **Read the guide.** One short page per task, from first setup to moving to another computer. [Author's guide (Chinese)](docs/guide/zh-CN/README.md)
+- **Double-click to start, no sign-up.** Download the Windows package, unzip it and double-click `Start Inkstage.cmd`. Choose a language, add a model key, and start writing. [Windows instructions](packaging/windows/Read%20me.txt) · [Download the Windows package](https://github.com/winkyme24/inkstage/actions/workflows/windows-package.yml)
+- **Plan the story**: projects, an outline you can nest and reorder, cards of every kind, and a pool for ideas that have no place yet.
+- **Write and revise**: plan a scene, keep a working draft and its versions, and choose the text that goes into the book. Ask a model for approaches, a draft, a revision to your instruction or a continuation, in the style of samples you paste.
+- **Bring a manuscript, leave with a book**: import Word, plain text or Markdown and check the chapter breaks; export the book as Word, plain text, Markdown or EPUB.
+- **Adapt to a screenplay**: turn chosen prose into script form scene by scene, compare and edit versions, export Word or plain text. [Screenplay guide (Chinese)](docs/guide/zh-CN/screenplay.md)
+- **Read the guide**: one short page per task, from first setup to moving to another computer. [Author's guide (Chinese)](docs/guide/zh-CN/README.md)
 
-### What it is good at
+Any genre: wuxia, xianxia, fantasy, science fiction, mystery, historical drama, political intrigue, romance, and mixtures of them. Two dials, **logic rigour** and **setting and period rigour**, decide how strict the tools are, and project rules say what is not to be questioned ("do not ask how high they can leap"). The interface is in English and Simplified Chinese; models from Anthropic, OpenAI and OpenAI-compatible providers; keys are stored encrypted on your machine.
 
-- **Finding the holes before your readers do.** The stress test reads a stretch of your outline as a sceptical reader and reports what will not hold: a link nobody will believe, a missing cause, a thread opened and never closed, a climax that has not been earned.
-- **Showing the bill before you pay it.** Before every model run you see exactly what will be sent, what was cut to fit, and an estimate of the cost. Each scene has a budget. The usage page shows what each key and model cost, and says "unknown" when a provider does not report usage instead of showing zero.
-- **Never losing your words.** Versions are kept, not overwritten. Interrupted edits are recovered. Deleted projects, outline sections, cards, ideas and rules can be restored. A suggestion you adopted can be undone.
-- **Letting you leave.** The whole project exports as one file that imports anywhere Inkstage runs. Any part exports as Markdown.
+## Where Inkstage is going
 
-### What is sent to the model
+This is the full design. Features marked "web edition" are planned for the official web edition and are not built in this repository.
+
+### One scene, one crew 🗓
+
+Everything in Inkstage turns around one unit: **a scene** — a time, a place, the characters present, and what each of them knows right now.
+
+```mermaid
+flowchart LR
+    subgraph C["🎭 Actors"]
+        direction TB
+        A1["Actor A<br/><sub>knows only what A knows</sub>"]
+        A2["Actor B<br/><sub>may have been lied to</sub>"]
+        A3["Actor C<br/><sub>hides a true identity</sub>"]
+    end
+    subgraph S["🎬 Scene"]
+        direction TB
+        S1["Time · place · goal"]
+        S2["Takes 1…n<br/><sub>the likely course + a surprise or two</sub>"]
+    end
+    subgraph R["🧐 Reviewers"]
+        direction TB
+        R1["Director · pace and drama"]
+        R2["Logic · motive and consistency"]
+        R3["Historian · period detail"]
+        R4["Knowledge · who could know what"]
+    end
+    C --> S --> R
+    R -. "advice, never orders" .-> S
+```
+
+Each character is played by an AI actor that sees only what that character knows. You get several takes, the likely course plus a surprise or two; the reviewers comment, and you decide: pick one, combine several, rerun with a note, or overrule the AI. **Logic serves the drama, not the other way round.** (AI crew: web edition, planned)
+
+### Every character knows only what they know 🗓
+
+Each character has their own picture of the world, including the lies they believe, the secrets they keep and what they only suspect. Scene by scene, Inkstage checks:
+
+| Check | What it catches |
+| --- | --- |
+| **Knowledge** | A character uses information they could not have had |
+| **Motive** | Given what they know and want, the decision makes no sense |
+| **Providence** | Several people head where the plot needs them for no reason |
+| **Lies** | The deceived act as if they knew the truth; a liar's story shifts |
+| **Twists** | A character's early behaviour does not survive a reread once their identity is known |
+
+You keep the ledger in the personal edition; checking the text against it automatically is a web-edition feature.
+
+### Write out of order 🗓
+
+Write the climax first if you like. Inkstage records what that scene takes for granted as **a debt owed by earlier chapters** and reminds you to set it up. Change your mind later, and it lists every scene affected and lets you choose: change what came before, change what comes after, or **resolve it inside the story** and turn the contradiction into a new mystery.
+
+### Different AIs check each other 🚧
+
+Writing and reviewing are never the same call, and key reviews can come from a different vendor's model. When they disagree, you see both arguments side by side. Ideas are never filtered by an AI, because their edges are where originality lives. (Web edition, in development)
+
+### It learns your voice 🗓
+
+Paste your own writing or passages you admire. Inkstage learns rhythm, sentence shape and word choice without copying, and keeps learning from every edit you make. The style and preference notes it keeps are yours to read and change. (Web edition, planned)
+
+### One story, many forms
+
+```mermaid
+flowchart LR
+    Story(["📖 Story<br/><sub>world · characters · scenes</sub>"])
+    Story --> Novel["Novel ✅"]
+    Story --> Script["Screenplay ✅"]
+    Script --> Board["Storyboard"]
+    Story --> Comic["Comic"]
+    Board --> Image["Images"]
+    Story --> Audio["Audio<br/><sub>audiobook · voices</sub>"]
+    Image --> Video["Video"]
+    Audio --> Video
+    Story --> Trans["Translation"]
+```
+
+The story is kept apart from the forms it takes. Today it becomes a novel and a scene-by-scene screenplay; whole-script adaptation, storyboard, images, comics, audio, video and translation are planned for the web edition. Character cards will hold a **look** and a **voice**, so the same character stays the same in every frame and every line.
+
+## Progress
+
+| Stage | What | Status |
+| --- | --- | --- |
+| 1 · Foundation | Projects, outline, cards, idea pool, model keys, usage and cost, double-click start on Windows, no sign-in | ✅ done |
+| 2 · Writing | Scene planning, working drafts, versions, AI approaches / drafts / revisions / continuations, style samples, cost estimates and ceilings | ✅ done |
+| 3 · Help when stuck | Ways through, stress test, adopt and undo | ✅ done |
+| 4 · Book and screenplay | Manuscript import, book export (Word, EPUB and more), scene-by-scene screenplay | ✅ done |
+| 5 · Finding holes | Story ledger, a guide for starting from nothing (personal edition); AI review, automatic checks (web edition) | 🚧 in progress |
+| 6 · Official web edition | Nothing to install, no keys to manage, every writing feature of the personal edition | 🚧 in progress |
+| 7 · AI crew and voice | Actors, director, learning style and preferences (web edition) | 🗓 planned |
+| 8 · Media | Storyboard, images, comics, audio, video, translation (web edition) | 🗓 planned |
+| — · Deployment | One-command Docker start (personal edition) | 🗓 planned |
+
+Plans, not promises; when something is done, this page changes with it.
+
+## What is sent to the model
 
 With a remote model, the text a tool needs is sent to the provider you chose. Depending on the tool, that can include your question, the relevant outline and cards, project rules, earlier scene text, scene notes or style samples. A character card may be sent with its hidden side. The preview before each run shows what goes out and what was cut.
 
-## What is planned here
-
-Plans, not promises. Each arrives when its work is merged, and this page changes with it.
-
-| Planned for the personal edition | |
-| --- | --- |
-| A story ledger you keep | Who knows what, and since when; what has been promised to the reader; what a change to an earlier chapter affects |
-| A guide for starting from nothing | One question at a time, turning your answers into the first nodes of an outline |
-| One-command Docker start | For a machine you run yourself |
-
-Developers can [run the server directly](server/README.md).
-
-## Why Inkstage
-
-AI has made it easy to generate words. The easier it becomes to generate, the rarer a good story gets.
-
-What makes a story good is hard: characters need their own motives and blind spots, so that events happen for a reason. Foreshadowing must hold, and a twist must survive a second reading. Emotion has to land in concrete events and images, not in adjectives. These are exactly the places where a writer working alone gets stuck, and they are where Inkstage tries to help: at a specific place in your story, with several ways through, each saying why it would hold.
-
-It is only ever a pen. You pick the ideas, you set the taste, you decide where the story goes. The same pen writes very different books in different hands.
-
-## Any genre
-
-Wuxia, xianxia, fantasy, science fiction, mystery, horror, historical drama, political intrigue, romance, workplace, comedy, and mixtures of them. Two dials, **logic rigour** and **setting and period rigour**, let you decide how strict the tools are, and project rules let you say what is not to be questioned ("do not ask how high they can leap").
-
-## Formats
-
-| | In | Out |
-| --- | --- | --- |
-| Manuscript | Word, plain text, Markdown | — |
-| Book | — | Word, plain text, Markdown, EPUB |
-| Screenplay | — | Word, plain text |
-| Outline, cards, whole project | — | Markdown |
-| Whole project | project file | project file |
-
-The interface is in English and Simplified Chinese, independent of the language you write in. Models: Anthropic, OpenAI and OpenAI-compatible providers, for text. Keys are stored encrypted on your machine.
-
 ## The personal edition and the web edition
 
-**This repository is the personal edition.** It is released under the AGPL, and nothing in its code is locked behind a payment.
+**This repository is the personal edition**: one writer, your own computer, your own model key. It is released under the AGPL, and nothing in its code is locked behind a payment.
 
-**An official web edition is planned**, for writers who would rather not install anything or manage a model key. It will contain the writing features of the personal edition, and add what the personal edition does not have: accounts and teams, review of your text by several AI reviewers, automatic checking of a story against its own facts, an AI crew that acts scenes out, learning your style, translation, advanced screenplay work, and storyboard, images, comics, audio and video. Those are built outside this repository and are not open source. A project file moves between the two editions in both directions. The same additions are also planned under a commercial licence, for an organisation that wants to run them on its own server.
+**An official web edition is in development**, for writers who would rather not install anything or manage a model key. It contains every writing feature of the personal edition and adds accounts and teams, AI review, automatic checking, the AI crew, learning your style, translation, advanced screenplay work, and storyboard, images, comics, audio and video. Those additions are built outside this repository and are not open source; they are also planned under a commercial licence for organisations that want to run them on their own server. A project file moves between the two editions in both directions.
 
-The personal edition will mention the web edition on one page and nowhere else. It will not show disabled buttons or interrupt your writing.
+The personal edition mentions the web edition on one page and nowhere else. It shows no disabled buttons and never interrupts your writing.
 
 ## Where it comes from
 
-Inkstage began with a wuxia novel set in China's Northern and Southern Dynasties that got stuck halfway. To finish it, its author started building this tool. We believe the best test of a writing tool is finishing a real work with it, and that is how Inkstage is being made.
+Inkstage began with a wuxia novel set in China's Northern and Southern Dynasties that got stuck halfway. To finish it, its author started building this tool. We believe the best test of a writing tool is finishing a real work with it.
+
+It is only ever a pen. You pick the ideas, you set the taste, you decide where the story goes. The same pen writes very different books in different hands.
 
 ## Contributing
 
 Open an issue to share an idea, a workflow you wish existed, or a genre that needs special care.
 
-If you want to read or work on the code: [`AGENTS.md`](AGENTS.md) holds the rules every change follows, [`docs/workflow.md`](docs/workflow.md) how work is designed, reviewed and merged, [`docs/design/`](docs/design/) the designs (start with [`personal-edition.md`](docs/design/personal-edition.md)), and [`docs/tasks/`](docs/tasks/) the tasks done and planned.
+If you want to read or work on the code: [`AGENTS.md`](AGENTS.md) holds the rules every change follows, [`docs/workflow.md`](docs/workflow.md) how work is designed, reviewed and merged, [`docs/design/`](docs/design/) the designs (start with [`personal-edition.md`](docs/design/personal-edition.md)), and [`docs/tasks/`](docs/tasks/) the tasks done and planned. Developers can [run the server directly](server/README.md).
 
 Before an outside contribution is merged, its author will be asked to sign a contributor license agreement: you keep the copyright to your work and grant the project the right to license it under other terms as well. The agreement text will be published with the contribution guidelines.
 
