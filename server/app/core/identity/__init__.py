@@ -9,15 +9,17 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_error import AppError
-from app.core.permissions import Role
 from app.db.models.accounts import LoginSession, Status, User
+
+SUPPORTED_LOCALES = frozenset({"en", "zh-CN"})
 
 
 class Identity(Protocol):
     """The caller sets request.state.read_session before current_user.
 
     current_user must not write. An identity providing browser downloads also
-    sets request.state.login_session_id to the authenticated cookie's session UUID.
+    sets request.state.login_session_id to the authenticated cookie's session UUID,
+    and sets request.state.core_login_session_id when using core sessions.
     """
 
     async def current_user(self, request: Request) -> User | None: ...
@@ -26,14 +28,13 @@ class Identity(Protocol):
 
 
 async def create_user(session: AsyncSession, *, display_name: str, locale: str) -> User:
-    user_id = uuid4()
+    if locale not in SUPPORTED_LOCALES:
+        raise ValueError("Unsupported locale")
     user = User(
-        id=user_id,
-        # Until P5, the legacy columns need unique placeholders that cannot sign in.
-        email=f"identity-{user_id.hex}",
+        id=uuid4(),
         password_hash="",
-        role=Role.USER,
         display_name=display_name,
+        status=Status.ACTIVE,
         locale=locale,
         onboarded=False,
     )
@@ -57,9 +58,7 @@ async def lock_user(session: AsyncSession, user_id: UUID) -> User:
 async def set_user_enabled(
     session: AsyncSession, user_id: UUID, *, enabled: bool
 ) -> None:
-    user = await session.get(User, user_id)
-    if user is None:
-        raise AppError("not_found", 404)
+    user = await lock_user(session, user_id)
     user.status = Status.ACTIVE if enabled else Status.DISABLED
     if not enabled:
         await revoke_sessions(session, user_id)
@@ -73,7 +72,12 @@ async def create_session(
     key_hash: str,
     expires_at: datetime,
 ) -> LoginSession:
-    user = await session.get(User, user_id)
+    user = await session.scalar(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if user is None or user.status != Status.ACTIVE:
         raise AppError("auth.authentication_required", 401)
     return await _store_session(

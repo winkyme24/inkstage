@@ -71,7 +71,7 @@ server/                FastAPI backend (run all backend commands here)
     services/          business logic
     locales/           en.json, zh-CN.json (backend messages)
     cli.py
-  config/              policy.yaml, models.yaml, pricing.yaml, presets.yaml (read at startup)
+  config/              models.yaml, pricing.yaml, presets.yaml (read at startup)
   tests/
 web/                   React frontend
   src/locales/         en/*.json, zh-CN/*.json
@@ -122,7 +122,7 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 - **No code path lets one account read another's creative content**, on any edition. If a deployment ever needs compliance review, it will be a separate, off-by-default setting designed in its own task, disclosed in the terms of service and visible to the affected user.
 - Opening the personal edition without sign-in is protected as `personal-edition.md` section 2 says: loopback only, the launcher's one-time token, the session key beside the cookie, host, origin and fetch-metadata checks, safe methods that change nothing, an optional start password, and a required one before listening on any other address. Do not weaken or bypass any of them, including in development conveniences.
 - User accounts are never hard-deleted.
-- `LocalOwner` is the default identity. The old email sign-in is unmounted. Task P3 removes it, the account commands, four roles, `config/policy.yaml` and `require(permission)`. Build nothing new on them. Only the local identity may consult the legacy administrator field to adopt an existing owner.
+- `LocalOwner` is the default identity. The core has no roles, permission policy or multi-account management.
 
 ### 5. Audit log and append-only tables
 - The audit log is **append-only**, enforced in the database by triggers on both SQLite and PostgreSQL and by an ORM guard.
@@ -166,7 +166,7 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 - The core's output modules (novel, screenplay) are ordinary packages inside this repository. Code from outside it is loaded only as an extension the server operator installed, in the way `docs/design/extension-points.md` section 2 describes. There is no upload, marketplace or runtime install.
 
 ### 11. Configuration has one source of truth
-- `models.yaml`, `pricing.yaml` and `presets.yaml` (and `policy.yaml` until task P3 removes it) are read at startup and are read-only at runtime. Do not add database overrides or admin endpoints for them without a task that says so. `presets.yaml` holds suggestions only (provider, base URL, suggested model ids): it never holds a price and never changes routing.
+- `models.yaml`, `pricing.yaml` and `presets.yaml` are read at startup and are read-only at runtime. Do not add database overrides or admin endpoints for them without a task that says so. `presets.yaml` holds suggestions only (provider, base URL, suggested model ids): it never holds a price and never changes routing.
 
 ## Testing rules
 

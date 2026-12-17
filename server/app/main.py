@@ -45,7 +45,6 @@ from app.core.download_tickets import DownloadTickets
 from app.core.errors import install_error_handlers
 from app.core.i18n import load_messages
 from app.core.identity.local import LocalOwner, LocalStartupError
-from app.core.permissions import load_policy
 from app.core.request_protections import RequestProtections, protect_access_log
 from app.core.security import LoginThrottle, Passwords
 from app.core.web import ApiNosniff, WebMount, WebStaticFiles
@@ -92,7 +91,6 @@ def create_app(
                 "INKSTAGE_WEB_DIR has no built web app (index.html is missing). "
                 "The API will start without the web app."
             )
-        application.state.policy = load_policy(configured.policy_file)
         application.state.download_tickets = DownloadTickets()
         keyring = master_keyring(configured.master_keys)
         application.state.keyring = keyring

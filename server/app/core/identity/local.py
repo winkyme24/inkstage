@@ -5,7 +5,7 @@ from ipaddress import IPv6Address, ip_address
 from secrets import token_urlsafe
 from time import monotonic
 from typing import Annotated
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, BeforeValidator, Field, SecretStr
@@ -20,14 +20,14 @@ from app.core.config import Settings
 from app.core.download_tickets import DownloadTickets
 from app.core.errors import AppError
 from app.core.identity import _store_session, revoke_session, revoke_sessions
-from app.core.permissions import Role
 from app.core.security import LoginThrottle, Passwords, token_digest
-from app.core.user_text import reject_controls
+from app.core.user_text import UserText, reject_controls
 from app.db.base import utc_now
 from app.db.models.accounts import LoginSession, Status, User
 from app.db.session import SessionDependency, WriteSession, WriteSessions, write_session
 
 SESSION_KEY_HEADER = "X-Inkstage-Session-Key"
+Password = Annotated[UserText, Field(min_length=10, max_length=1024)]
 _HANDOFF_TTL = 30
 _PASSWORD_STEP_TTL = 120
 _MAX_HANDOFFS = 16
@@ -188,41 +188,35 @@ def _cookie_name(owner: User, settings: Settings) -> str:
 async def prepare_owner(
     session: AsyncSession, locale: str, *, create: bool = True
 ) -> User:
-    owner = await session.scalar(
+    installed_owner = (
         select(User).where(User.local_installation_id.is_not(None)).with_for_update()
     )
-    if owner is None:
-        # The legacy administrator is the only account we may adopt.
-        original_admin = select(User).where(User.role == Role.ADMIN).with_for_update()
-        owner = await session.scalar(original_admin)
+    owner = await session.scalar(installed_owner)
+    if owner is not None:
+        return owner
+    if not create:
+        raise LocalStartupError("local_owner_missing")
+    if await session.scalar(select(User.id).limit(1)) is not None:
+        # A concurrent start may just have committed the owner.
+        owner = await session.scalar(installed_owner)
         if owner is None:
-            if not create:
-                raise LocalStartupError("local_owner_missing")
-            if await session.scalar(select(User.id).limit(1)) is not None:
-                # A concurrent start may just have committed the owner.
-                owner = await session.scalar(original_admin)
-                if owner is None:
-                    raise LocalStartupError("local_owner_missing")
-            else:
-                try:
-                    async with session.begin_nested():
-                        owner = User(
-                            email=f"{uuid4().hex}@inkstage.invalid",
-                            password_hash="",
-                            display_name="",
-                            role=Role.ADMIN,
-                            status=Status.ACTIVE,
-                            locale=locale,
-                            onboarded=False,
-                        )
-                        session.add(owner)
-                        await session.flush()
-                except IntegrityError:
-                    # The single-admin index arbitrates concurrent PostgreSQL starts.
-                    owner = (await session.scalars(original_admin)).one()
-        if owner.local_installation_id is None:
-            owner.local_show_adopted_password = bool(owner.password_hash)
-            owner.local_installation_id = token_urlsafe(32)
+            raise LocalStartupError("local_owner_missing")
+        return owner
+    try:
+        async with session.begin_nested():
+            owner = User(
+                password_hash="",
+                display_name="",
+                status=Status.ACTIVE,
+                locale=locale,
+                onboarded=False,
+                local_installation_id=token_urlsafe(32),
+            )
+            session.add(owner)
+            await session.flush()
+    except IntegrityError:
+        # The single-owner index arbitrates concurrent PostgreSQL starts.
+        owner = (await session.scalars(installed_owner)).one()
     return owner
 
 

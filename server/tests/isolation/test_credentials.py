@@ -334,7 +334,7 @@ async def test_rotate_reencrypts_all_and_rolls_back_on_unknown_key(
     assert await execute(command, settings) == [{"rotated": 2}]
     async with make_session_factory(engine)() as session:
         entry = (await session.scalars(select(AuditLog))).one()
-        assert entry.actor_role == "system"
+        assert entry.actor_id is None
         assert entry.action == "credentials.master_keys_rotated"
         assert entry.details == {"fields": ["encrypted_key"]}
         for account, identifier, original in zip(

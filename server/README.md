@@ -134,8 +134,7 @@ query strings from access logs. Configure the same omission in any other
 ASGI server or proxy.
 
 Run `uv run python -m app.launch reset-password` to replace a forgotten start
-password. It prompts without echo and ends all owner sessions. The legacy
-account CLI and policy stay in the source until P3.
+password. It prompts without echo and ends all owner sessions.
 
 ## Projects and credentials (Task 003)
 

@@ -263,7 +263,6 @@ def copy_tracked_server(package: Path) -> None:
     for name in ("alembic.ini", "pyproject.toml"):
         shutil.copyfile(ROOT / "server" / name, package / "server" / name)
     for name in (
-        "policy.yaml",
         "models.example.yaml",
         "pricing.example.yaml",
         "pricing.yaml",

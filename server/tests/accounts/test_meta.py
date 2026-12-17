@@ -5,33 +5,22 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.core.config import SERVER_DIR, Settings
-from app.core.permissions import Role
+from app.core.identity.local import SESSION_KEY_HEADER
 from app.db.models.accounts import Status
 from app.main import create_app
 
 from .conftest import SAMPLE_PASSWORD, AccountFactory
-from .test_auth import login
 
 
-@pytest.mark.parametrize(
-    ("role", "status"),
-    [
-        (None, None),
-        (Role.USER, Status.ACTIVE),
-        (Role.ADMIN, Status.ACTIVE),
-        (Role.USER, Status.DISABLED),
-    ],
-)
+@pytest.mark.parametrize("status", [None, Status.ACTIVE, Status.DISABLED])
 async def test_public_metadata(
     client: AsyncClient,
     settings: Settings,
     account_factory: AccountFactory,
-    role: Role | None,
     status: Status | None,
 ) -> None:
-    if role is not None:
-        assert status is not None
-        await account_factory(role, status=status)
+    if status is not None:
+        await account_factory(status=status)
     settings.supported_locales = ("zh-CN", "en")
     settings.default_locale = "zh-CN"
     with (SERVER_DIR / "pyproject.toml").open("rb") as project_file:
@@ -56,8 +45,8 @@ async def test_forced_password_change_can_load_meta_and_web(
     directory.mkdir()
     (directory / "index.html").write_text("<main>Sample app</main>", encoding="utf-8")
     settings.web_dir = directory
-    app = create_app(settings)
-    user = await account_factory(must_change=True)
+    app = create_app(settings, extensions=())
+    await account_factory(local_owner=True, must_change=True)
     async with (
         app.router.lifespan_context(app),
         AsyncClient(
@@ -66,7 +55,14 @@ async def test_forced_password_change_can_load_meta_and_web(
             headers={"Origin": "http://127.0.0.1:8000"},
         ) as client,
     ):
-        await login(client, user.email)
+        token = app.state.identity.issue_handoff()
+        start = await client.post("/api/local/session", json={"token": token})
+        unlocked = await client.post(
+            "/api/local/session/password",
+            json={"challenge": start.json()["challenge"], "password": SAMPLE_PASSWORD},
+        )
+        assert unlocked.status_code == 200
+        client.headers[SESSION_KEY_HEADER] = unlocked.json()["session_key"]
         blocked = await client.get("/api/health")
         assert blocked.status_code == 403
         assert blocked.json()["error"]["code"] == "auth.password_change_required"
@@ -84,7 +80,7 @@ async def test_forced_password_change_can_load_meta_and_web(
         ("https://INKSTAGE.EXAMPLE:443/", "https://inkstage.example", True),
     ],
 )
-async def test_public_url_controls_login_origin_and_cookie(
+async def test_public_url_controls_origin_and_cookie(
     settings: Settings,
     account_factory: AccountFactory,
     monkeypatch: pytest.MonkeyPatch,
@@ -101,26 +97,45 @@ async def test_public_url_controls_login_origin_and_cookie(
             exclude={"public_url", "cookie_secure", "allowed_origins"}
         ),
     )
-    app = create_app(configured)
     configured.local_network = secure
-    user = await account_factory()
-    credentials = {"email": user.email, "password": SAMPLE_PASSWORD}
+    app = create_app(configured, extensions=())
+    await account_factory(local_owner=True)
     async with (
         app.router.lifespan_context(app),
         AsyncClient(transport=ASGITransport(app=app), base_url=origin) as client,
     ):
+        if secure:
+            payload: dict[str, str] = {"password": SAMPLE_PASSWORD}
+            endpoint = "/api/local/session/password"
+        else:
+            payload = {"token": app.state.identity.issue_handoff()}
+            endpoint = "/api/local/session"
         mismatch = await client.post(
-            "/api/auth/login",
+            endpoint,
             headers={"Origin": "http://localhost:47600"},
-            json=credentials,
+            json=payload,
         )
         assert mismatch.status_code == 403
         assert mismatch.json()["error"]["code"] == "auth.origin_not_allowed"
-        match = await client.post(
-            "/api/auth/login", headers={"Origin": origin}, json=credentials
-        )
+        if not secure:
+            start = await client.post(
+                endpoint, headers={"Origin": origin}, json=payload
+            )
+            assert start.status_code == 200
+            match = await client.post(
+                "/api/local/session/password",
+                headers={"Origin": origin},
+                json={
+                    "challenge": start.json()["challenge"],
+                    "password": SAMPLE_PASSWORD,
+                },
+            )
+        else:
+            match = await client.post(
+                endpoint, headers={"Origin": origin}, json=payload
+            )
         assert match.status_code == 200
         cookie = match.headers["set-cookie"]
         assert ("; Secure" in cookie) == secure
-        assert "; HttpOnly" in cookie and "; SameSite=lax" in cookie
+        assert "; HttpOnly" in cookie and "; SameSite=strict" in cookie
         assert (await client.get("/api/meta")).json()["public_url"] == origin

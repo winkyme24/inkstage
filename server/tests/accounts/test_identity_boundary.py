@@ -1,25 +1,7 @@
 import ast
+import re
 
 from app.core.config import SERVER_DIR
-
-# P3 removes these legacy account reads. Keep each exception as narrow as the
-# existing code allows so an account read in a business module fails the test.
-LEGACY_ACCOUNT_READS = {
-    # The CLI still accepts account identifiers and roles for management commands.
-    "cli.py": {
-        "args.display_name",
-        "args.email",
-        "args.role",
-        "data.email",
-        "profile.display_name",
-    },
-    # Account audits still record the actor's tier and filter visibility by tier.
-    "core/audit.py": {"actor.role", "viewer.role"},
-    # The existing account management policy and require() still use role rank.
-    "core/permissions.py": {"actor.role", "target.role"},
-    # CLI and setup still find accounts by email and enforce admin uniqueness.
-    "services/accounts.py": {"User.email", "User.role"},
-}
 
 # These attributes describe model calls, application errors or owned records.
 # The receiver alone can be ambiguous, so exempt only the observed module uses.
@@ -75,6 +57,54 @@ ACCOUNT_FIELDS = {
     "display_name",
     "created_by_id",
 }
+
+FORBIDDEN_ROLE_TERMS = re.compile(
+    r"super_admin|policy\.yaml|policy_file|actor_role|user_role|app\.core\.permissions",
+    re.IGNORECASE,
+)
+OPERATOR_TERM = re.compile(r"\boperator\b", re.IGNORECASE)
+ROLE_TERM = re.compile(r"\brole\b", re.IGNORECASE)
+
+# Files under server/app where the word "role" is an AI call/message role or a
+# character-card persona role, never an account role.
+NON_ACCOUNT_ROLE_APP_FILES = {
+    "ai/catalogue.py",
+    "ai/estimate.py",
+    "ai/metering.py",
+    "ai/payer.py",
+    "ai/providers/claude.py",
+    "ai/providers/compatible.py",
+    "ai/providers/openai_text.py",
+    "ai/router.py",
+    "ai/types.py",
+    "api/assist.py",
+    "api/playground.py",
+    "api/usage.py",
+    "db/models/metering.py",
+    "locales/en.json",
+    "locales/zh-CN.json",
+    "services/assist/context.py",
+    "services/assist/figures.py",
+    "services/assist/runs.py",
+    "services/assist/tools.py",
+    "services/entity_data.py",
+    "services/scene_context.py",
+    "services/scene_estimate.py",
+    "services/scene_generation.py",
+}
+
+# Exact lines under server/app where "operator" refers to a SQL operator or the
+# server operator who installs extensions.
+ALLOWED_OPERATOR_APP_FILES = {
+    "core/ownership.py",
+    "extensions/__init__.py",
+}
+
+# Patterns in web/src where "role" is ARIA, AI message role, or character card role.
+WEB_ALLOWED_ROLE_LINE = re.compile(
+    r'role=|\[role=|"role":|MessageRole|persona\.role'
+    r'|cards:role|"role"\s*,|/\*\s*Keep roles defined'
+)
 
 
 def _field_read(node: ast.AST) -> str | None:
@@ -158,9 +188,8 @@ def test_account_fields_stay_at_the_identity_boundary() -> None:
     unexpected = []
     for path in sorted(app.rglob("*.py")):
         relative = path.relative_to(app).as_posix()
-        if relative.startswith(("core/identity/", "db/migrations/versions/")):
+        if relative.startswith(("core/identity/", "db/migrations/")):
             continue
-        legacy = LEGACY_ACCOUNT_READS.get(relative, set())
         non_account = NON_ACCOUNT_READS.get(relative, set())
         tree = ast.parse(path.read_text(encoding="utf-8"))
         account_reads = {
@@ -174,10 +203,73 @@ def test_account_fields_stay_at_the_identity_boundary() -> None:
         }
         for node in ast.walk(tree):
             field = _field_read(node)
-            if (
-                field is not None
-                and field not in legacy
-                and (field not in non_account or node in account_reads)
+            if field is not None and (
+                field not in non_account or node in account_reads
             ):
                 unexpected.append(f"{relative}:{node.lineno}: {field}")
     assert not unexpected, "\n".join(unexpected)
+
+
+def test_no_account_roles_or_policy_in_server_app_or_web_src() -> None:
+    app_dir = SERVER_DIR / "app"
+    web_dir = SERVER_DIR.parent / "web" / "src"
+    assert web_dir.is_dir()
+    offenders: list[str] = []
+
+    source_suffixes = {
+        ".py",
+        ".json",
+        ".yaml",
+        ".yml",
+        ".ts",
+        ".tsx",
+        ".js",
+        ".mjs",
+        ".css",
+        ".html",
+        ".toml",
+    }
+
+    for path in sorted(app_dir.rglob("*")):
+        if (
+            not path.is_file()
+            or "__pycache__" in path.parts
+            or path.suffix not in source_suffixes
+        ):
+            continue
+        relative = path.relative_to(app_dir).as_posix()
+        if relative.startswith(("db/migrations/", "prompts/")):
+            continue
+        for lineno, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            if FORBIDDEN_ROLE_TERMS.search(line):
+                offenders.append(f"server/app/{relative}:{lineno}: {line.strip()}")
+            if (
+                OPERATOR_TERM.search(line)
+                and relative not in ALLOWED_OPERATOR_APP_FILES
+            ):
+                offenders.append(f"server/app/{relative}:{lineno}: {line.strip()}")
+            if ROLE_TERM.search(line) and relative not in NON_ACCOUNT_ROLE_APP_FILES:
+                offenders.append(f"server/app/{relative}:{lineno}: {line.strip()}")
+
+    for path in sorted(web_dir.rglob("*")):
+        if not path.is_file() or path.suffix not in source_suffixes:
+            continue
+        relative = path.relative_to(web_dir).as_posix()
+        for lineno, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            if FORBIDDEN_ROLE_TERMS.search(line) or OPERATOR_TERM.search(line):
+                offenders.append(f"web/src/{relative}:{lineno}: {line.strip()}")
+            if ROLE_TERM.search(line) and not WEB_ALLOWED_ROLE_LINE.search(line):
+                if relative in {
+                    "api/openapi.json",
+                    "api/schema.d.ts",
+                    "features/assist/FigureCardEditor.tsx",
+                    "features/scenes/SceneCompare.tsx",
+                }:
+                    continue
+                offenders.append(f"web/src/{relative}:{lineno}: {line.strip()}")
+
+    assert not offenders, "\n".join(offenders)
