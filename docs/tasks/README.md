@@ -96,5 +96,6 @@
 | Manuscript import and screenplay | See the [text output build order](../design/text-outputs.md#12-build-order). |
 | Core services for an extension identity | [Task 105](105-identity-services.md). |
 | Remove roles and account management | [Task 108](108-remove-roles.md). |
+| Drop extension trigger functions in test cleanup | [Task 109](109-extension-cleanup-functions.md). |
 
 Review follow-ups and postponed work are in the [backlog](backlog.md).

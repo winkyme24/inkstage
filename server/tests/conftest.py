@@ -21,6 +21,7 @@ from app.core.crypto import generate_master_key
 from app.core.request_protections import SAFE_METHODS, RequestProtections
 from app.db import session as sessions
 from app.db.base import Base
+from app.db.migrations.append_only import function_name
 from app.db.migrations.runner import Migration, migration_plan
 from app.db.session import make_engine
 from app.extensions import loader
@@ -130,6 +131,11 @@ async def remove_extension_schema(url: str, migrations: tuple[Migration, ...]) -
             for table in reversed(Base.metadata.sorted_tables):
                 if table.name.startswith("x_"):
                     await connection.execute(DropTable(table, if_exists=True))
+                    if engine.dialect.name == "postgresql":
+                        function = function_name(table.name)
+                        await connection.exec_driver_sql(
+                            f"DROP FUNCTION IF EXISTS {function}()"
+                        )
             for item in migrations:
                 version = Table(item.version_table, MetaData())
                 await connection.execute(DropTable(version, if_exists=True))
