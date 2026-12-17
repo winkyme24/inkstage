@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -8,7 +9,7 @@ from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import Connection, MetaData, Table, create_engine, inspect
+from sqlalchemy import Column, Connection, MetaData, Table, Uuid, create_engine, inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.orm import instrumentation
@@ -24,12 +25,14 @@ from app.launch_backup import prepare_database
 from app.launch_messages import LaunchError
 from app.main import create_app
 from tests.async_wait import wait_with_active_timeout
+from tests.conftest import remove_extension_schema
 from tests.extension_data_sample import (
     COLLECTION,
     ITEM,
     DataSample,
     map_sample_run,
 )
+from tests.extension_sample import SampleExtension
 from tests.isolation import registry
 from tests.isolation.registry import AccountFactory, IsolationContribution, Resource
 from tests.isolation.test_isolation import (
@@ -394,3 +397,65 @@ async def test_core_batch_rebuild_preserves_extension_rows(
                     status="running",
                 )
             )
+
+
+async def test_remove_extension_schema_drops_append_only_functions(
+    engine: AsyncEngine,
+    settings: Settings,
+    tmp_path: Path,
+    replace_extension_entry_points: pytest.MonkeyPatch,
+) -> None:
+    if engine.dialect.name != "postgresql":
+        pytest.skip("PostgreSQL append-only trigger functions")
+    assert settings.database_url is not None
+    versions = tmp_path / "migrations" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "0001_events.py").write_text(
+        "\n".join(
+            [
+                "import sqlalchemy as sa",
+                "from alembic import op",
+                "from app.db.migrations.append_only import append_only",
+                "",
+                'revision = "0001"',
+                "down_revision = None",
+                "branch_labels = None",
+                "depends_on = None",
+                "",
+                "def upgrade() -> None:",
+                "    op.create_table(",
+                '        "x_sample_events",',
+                '        sa.Column("id", sa.Uuid(), nullable=False),',
+                '        sa.PrimaryKeyConstraint("id"),',
+                "    )",
+                '    append_only("x_sample_events")',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    class AppendOnlySample(SampleExtension):
+        def migrations(self) -> Path:
+            return tmp_path / "migrations"
+
+    table = Table(
+        "x_sample_events",
+        Base.metadata,
+        Column("id", Uuid(), primary_key=True),
+    )
+    install(replace_extension_entry_points, AppendOnlySample())
+    plan = migration_plan(settings, discover_extensions())
+    migrations = plan[1:]
+    try:
+        for item in migrations:
+            await asyncio.to_thread(item.upgrade)
+        await remove_extension_schema(settings.database_url, migrations)
+        for item in migrations:
+            await asyncio.to_thread(item.upgrade)
+        current = await current_revisions(settings, plan)
+        assert current[migrations[0].version_table] == ("0001",)
+    finally:
+        await remove_extension_schema(settings.database_url, migrations)
+        if table.key in Base.metadata.tables:
+            Base.metadata.remove(table)
