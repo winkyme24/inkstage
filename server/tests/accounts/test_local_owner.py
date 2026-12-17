@@ -9,6 +9,7 @@ from pydantic import HttpUrl
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.core import audit
 from app.core.config import Settings
 from app.core.identity import local
 from app.core.security import Passwords
@@ -639,7 +640,10 @@ async def test_migration_0027_upgrades_legacy_accounts_and_owner_can_open(
                         "target_id": other_id.hex
                         if migration_engine.dialect.name == "sqlite"
                         else other_id,
-                        "details": "{}",
+                        "details": (
+                            '{"fields": ["email", "role", "display_name",'
+                            ' "must_change_password"]}'
+                        ),
                     },
                 )
         finally:
@@ -673,6 +677,13 @@ async def test_migration_0027_upgrades_legacy_accounts_and_owner_can_open(
                     text("SELECT actor_role FROM audit_log")
                 )
                 assert audit_role == "admin"
+            async with make_session_factory(migration_engine)() as session:
+                entries = await audit.read_entries(session)
+                assert len(entries) == 1
+                assert entries[0].action == "user.created"
+                assert entries[0].details == {
+                    "fields": ["email", "display_name", "must_change_password"]
+                }
         finally:
             await migration_engine.dispose()
 

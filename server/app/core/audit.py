@@ -130,6 +130,22 @@ async def list_entries(
     )
 
 
+def _read_details(details: dict[str, object]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in details.items():
+        if key == "fields" and isinstance(value, list):
+            result[key] = [
+                field for field in value if isinstance(field, str) and field in FIELDS
+            ]
+        elif key.endswith("_id") and isinstance(value, str):
+            try:
+                UUID(value)
+            except ValueError:
+                continue
+            result[key] = value
+    return result
+
+
 @dataclass(frozen=True)
 class AuditEntry:
     id: UUID
@@ -155,7 +171,7 @@ async def read_entries(
             row.action,
             row.target_type,
             row.target_id,
-            safe_details(row.details),
+            _read_details(row.details),
         )
         for row in await list_entries(session, limit, before)
     ]
