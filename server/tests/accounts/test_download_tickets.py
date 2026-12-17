@@ -7,10 +7,9 @@ from httpx import AsyncClient
 
 from app.core import download_tickets
 from app.services.bundle_data import BUNDLE_LIST_LIMITS
-from tests.test_identities import preserve_client_session
+from tests.test_identities import login, preserve_client_session
 
 from .conftest import AccountFactory
-from .test_auth import login
 
 
 async def _export_path(client: AsyncClient) -> str:
@@ -32,7 +31,7 @@ async def test_ticket_requires_cookie_and_matches_one_session_resource_and_query
     client: AsyncClient, account_factory: AccountFactory
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     export = await _export_path(client)
     other_export = await _export_path(client)
     query = "format=markdown&scope=project"
@@ -49,7 +48,7 @@ async def test_ticket_requires_cookie_and_matches_one_session_resource_and_query
         assert (
             await client.post(export + "/ticket", json={"query": query})
         ).status_code == 401
-        await login(client, user.email)
+        await login(client, user.id)
         assert (await client.get(url)).status_code == 403
     for path in (url.replace("markdown", "bundle"), url.replace(export, other_export)):
         refused = await client.get(path)
@@ -68,7 +67,7 @@ async def test_ticket_expires_and_session_limit_evicts_oldest(
     account_factory: AccountFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    await login(client, (await account_factory()).email)
+    await login(client, (await account_factory()).id)
     export = await _export_path(client)
     now = 100
     monkeypatch.setattr(download_tickets, "monotonic", lambda: now)
@@ -90,7 +89,7 @@ async def test_ticket_expires_and_session_limit_evicts_oldest(
 async def test_ticket_accepts_a_full_scene_selection(
     client: AsyncClient, account_factory: AccountFactory
 ) -> None:
-    await login(client, (await account_factory()).email)
+    await login(client, (await account_factory()).id)
     export = await _export_path(client)
     query = urlencode(
         [

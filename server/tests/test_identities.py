@@ -47,6 +47,7 @@ class IsolationIdentity:
         if row is None:
             return None
         request.state.login_session_id = row[0]
+        request.state.core_login_session_id = row[0]
         return row[1]
 
     async def check_request(self, request: Request, user: User | None) -> None:

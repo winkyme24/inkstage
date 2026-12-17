@@ -68,7 +68,7 @@ def _backup(config: LaunchConfig, destination: Path, include_key: bool) -> None:
 def _prompt_password() -> str:
     from pydantic import TypeAdapter, ValidationError
 
-    from app.core.identity.routes import Password
+    from app.core.identity.local import Password
 
     try:
         with warnings.catch_warnings():

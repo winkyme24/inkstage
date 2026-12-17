@@ -767,7 +767,6 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
     index = runtime / "server/web/index.html"
     assert index.is_file()
     assert {
-        "policy.yaml",
         "models.example.yaml",
         "pricing.example.yaml",
         "pricing.yaml",

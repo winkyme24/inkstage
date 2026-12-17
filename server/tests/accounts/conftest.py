@@ -1,32 +1,29 @@
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
+from secrets import token_urlsafe
 from shutil import copyfile
-from uuid import uuid4
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.append_only import AppendOnlyMixin
 from app.core.config import Settings
-from app.core.identity.email import EmailIdentity
-from app.core.permissions import Role
 from app.core.security import Passwords
 from app.db.base import Base
 from app.db.models.accounts import Status, User
 from app.db.session import make_engine, make_session_factory
-from tests.test_identities import install_identity
+from tests.test_identities import IsolationIdentity, install_identity
 
 SAMPLE_PASSWORD = "invented-pass-123"
 AccountFactory = Callable[..., Awaitable[User]]
 
 
 @pytest.fixture(autouse=True)
-def legacy_identity(
+def test_identity(
     monkeypatch: pytest.MonkeyPatch, replace_extension_entry_points: pytest.MonkeyPatch
 ) -> None:
-    # Keep testing the unmounted implementation until P3 removes it.
-    install_identity(monkeypatch, EmailIdentity)
+    install_identity(monkeypatch, IsolationIdentity)
 
 
 @pytest.fixture(scope="session")
@@ -98,24 +95,25 @@ def account_factory(
     engine: AsyncEngine, passwords: Passwords, account_db: None
 ) -> AccountFactory:
     async def create(
-        role: Role = Role.USER,
         *,
-        email: str | None = None,
+        local_owner: bool = False,
+        password: str | None = SAMPLE_PASSWORD,
         must_change: bool = False,
         status: Status = Status.ACTIVE,
         locale: str = "en",
         onboarded: bool = True,
+        show_adopted_password: bool = False,
     ) -> User:
         async with make_session_factory(engine).begin() as session:
             user = User(
-                email=email or f"{uuid4().hex}@example.test",
-                password_hash=await passwords.hash(SAMPLE_PASSWORD),
+                password_hash=await passwords.hash(password) if password else "",
                 display_name="Invented sample",
                 onboarded=onboarded,
-                role=role,
                 status=status,
                 locale=locale,
                 must_change_password=must_change,
+                local_installation_id=token_urlsafe(32) if local_owner else None,
+                local_show_adopted_password=show_adopted_password,
             )
             session.add(user)
             await session.flush()

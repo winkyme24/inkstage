@@ -6,17 +6,19 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient, Cookies
 from pydantic import HttpUrl
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.config import Settings
 from app.core.identity import local
-from app.core.permissions import Role
+from app.core.security import Passwords
+from app.db.base import utc_now
 from app.db.models import AuditLog, LoginSession, User
 from app.db.models.accounts import Status
-from app.db.session import make_session_factory, make_write_session_factory
+from app.db.session import make_engine, make_session_factory, make_write_session_factory
 from app.main import create_app
 from tests.conftest import migrate
+from tests.isolation.conftest import core_migration_url
 
 from .conftest import SAMPLE_PASSWORD, AccountFactory
 
@@ -198,7 +200,7 @@ async def test_lock_retires_the_session_and_allows_password_unlock(
         (False, False, Status.DISABLED),
     ],
 )
-async def test_existing_administrator_becomes_owner(
+async def test_existing_owner_opens_with_adopted_password(
     many: bool,
     pending: bool,
     status: Status,
@@ -206,7 +208,12 @@ async def test_existing_administrator_becomes_owner(
     account_factory: AccountFactory,
     engine: AsyncEngine,
 ) -> None:
-    owner = await account_factory(Role.ADMIN, must_change=pending, status=status)
+    owner = await account_factory(
+        local_owner=True,
+        must_change=pending,
+        status=status,
+        show_adopted_password=True,
+    )
     if many:
         await account_factory()
     async with app.router.lifespan_context(app):
@@ -323,7 +330,7 @@ async def test_network_requires_url_and_password(
 async def test_password_protects_network_listener_and_start_is_audited(
     settings: Settings, engine: AsyncEngine, account_factory: AccountFactory
 ) -> None:
-    owner = await account_factory(Role.ADMIN)
+    owner = await account_factory(local_owner=True)
     settings.local_network = True
     settings.public_url = HttpUrl("https://inkstage.example")
     settings.allowed_origins = ("https://inkstage.example",)
@@ -358,7 +365,7 @@ async def test_password_protects_network_listener_and_start_is_audited(
 async def test_network_throttles_each_address_before_the_global_ceiling(
     settings: Settings, account_factory: AccountFactory
 ) -> None:
-    await account_factory(Role.ADMIN)
+    await account_factory(local_owner=True)
     origin = "https://inkstage.example"
     settings.local_network = True
     settings.public_url = HttpUrl(origin)
@@ -513,3 +520,186 @@ async def test_reopening_on_a_new_port_requires_a_new_session(
             assert (await browser.get("/api/current-user")).status_code == 200
             assert len(browser.cookies) == 1
             cookies = browser.cookies
+
+
+async def test_removed_email_and_setup_routes_return_404_or_405(
+    client: AsyncClient, app: FastAPI
+) -> None:
+    await exchange(client, app)
+    for method, path in (
+        ("POST", "/api/auth/login"),
+        ("GET", "/api/auth/me"),
+        ("POST", "/api/auth/logout"),
+        ("POST", "/api/auth/password"),
+        ("PATCH", "/api/me"),
+        ("POST", "/api/setup"),
+    ):
+        response = await client.request(method, path, json={})
+        assert response.status_code in {404, 405}, (method, path, response.status_code)
+
+
+async def test_prepare_owner_adopts_only_by_installation_id_and_creates_only_when_empty(
+    engine: AsyncEngine, account_factory: AccountFactory
+) -> None:
+    writer = make_write_session_factory(engine)
+    async with writer.begin() as session:
+        created = await local.prepare_owner(session, "en")
+        assert created.local_installation_id is not None
+        again = await local.prepare_owner(session, "zh-CN")
+        assert again.id == created.id
+        assert again.local_installation_id == created.local_installation_id
+
+    async with writer.begin() as session:
+        await session.execute(update(User).values(local_installation_id=None))
+    async with writer.begin() as session:
+        with pytest.raises(local.LocalStartupError, match="local_owner_missing"):
+            await local.prepare_owner(session, "en")
+
+
+async def test_migration_0027_upgrades_legacy_accounts_and_owner_can_open(
+    settings: Settings,
+    passwords: Passwords,
+    tmp_path: Path,
+) -> None:
+    from uuid import uuid4
+
+    from alembic import command
+    from alembic.config import Config
+
+    from app.core.config import SERVER_DIR
+
+    assert settings.database_url is not None
+    async with core_migration_url(settings.database_url, tmp_path) as url:
+        config = Config(str(SERVER_DIR / "alembic.ini"))
+        with pytest.MonkeyPatch.context() as env:
+            env.setenv("INKSTAGE_DATABASE_URL", url)
+            env.setenv("INKSTAGE_DATA_DIR", str(settings.data_dir))
+            await asyncio.to_thread(command.upgrade, config, "0026")
+
+        admin_id, other_id, audit_id = uuid4(), uuid4(), uuid4()
+        admin_hash = await passwords.hash(SAMPLE_PASSWORD)
+        now = utc_now()
+        migration_engine = make_engine(url)
+        try:
+            async with migration_engine.begin() as connection:
+                await connection.execute(
+                    text(
+                        "INSERT INTO users (id, created_at, email, password_hash, "
+                        "display_name, role, status, locale, must_change_password) "
+                        "VALUES (:id, :created_at, :email, :password_hash, "
+                        ":display_name, :role, :status, :locale, :must_change)"
+                    ),
+                    [
+                        {
+                            "id": admin_id.hex
+                            if migration_engine.dialect.name == "sqlite"
+                            else admin_id,
+                            "created_at": now,
+                            "email": "legacy-admin@example.test",
+                            "password_hash": admin_hash,
+                            "display_name": "Legacy Owner",
+                            "role": "admin",
+                            "status": "active",
+                            "locale": "en",
+                            "must_change": False,
+                        },
+                        {
+                            "id": other_id.hex
+                            if migration_engine.dialect.name == "sqlite"
+                            else other_id,
+                            "created_at": now,
+                            "email": "legacy-other@example.test",
+                            "password_hash": admin_hash,
+                            "display_name": "Other User",
+                            "role": "user",
+                            "status": "active",
+                            "locale": "en",
+                            "must_change": False,
+                        },
+                    ],
+                )
+                await connection.execute(
+                    text(
+                        "INSERT INTO audit_log (id, created_at, actor_id, actor_role, "
+                        "action, target_type, target_id, details) "
+                        "VALUES (:id, :created_at, :actor_id, :actor_role, "
+                        ":action, :target_type, :target_id, :details)"
+                    ),
+                    {
+                        "id": audit_id.hex
+                        if migration_engine.dialect.name == "sqlite"
+                        else audit_id,
+                        "created_at": now,
+                        "actor_id": admin_id.hex
+                        if migration_engine.dialect.name == "sqlite"
+                        else admin_id,
+                        "actor_role": "admin",
+                        "action": "user.created",
+                        "target_type": "user",
+                        "target_id": other_id.hex
+                        if migration_engine.dialect.name == "sqlite"
+                        else other_id,
+                        "details": "{}",
+                    },
+                )
+        finally:
+            await migration_engine.dispose()
+
+        with pytest.MonkeyPatch.context() as env:
+            env.setenv("INKSTAGE_DATABASE_URL", url)
+            env.setenv("INKSTAGE_DATA_DIR", str(settings.data_dir))
+            await asyncio.to_thread(command.upgrade, config, "head")
+
+        migration_engine = make_engine(url)
+        try:
+            async with migration_engine.connect() as connection:
+                legacy_rows = (
+                    await connection.execute(
+                        text(
+                            "SELECT email, role, local_installation_id, "
+                            "local_show_adopted_password FROM users ORDER BY email"
+                        )
+                    )
+                ).all()
+                assert len(legacy_rows) == 2
+                assert legacy_rows[0][0] == "legacy-admin@example.test"
+                assert legacy_rows[0][1] == "admin"
+                assert legacy_rows[0][2] is not None
+                assert bool(legacy_rows[0][3]) is True
+                assert legacy_rows[1][0] == "legacy-other@example.test"
+                assert legacy_rows[1][1] == "user"
+                assert legacy_rows[1][2] is None
+                audit_role = await connection.scalar(
+                    text("SELECT actor_role FROM audit_log")
+                )
+                assert audit_role == "admin"
+        finally:
+            await migration_engine.dispose()
+
+        upgraded_settings = settings.model_copy(update={"database_url": url})
+        upgraded_app = create_app(upgraded_settings, extensions=())
+        async with (
+            upgraded_app.router.lifespan_context(upgraded_app),
+            AsyncClient(
+                transport=ASGITransport(app=upgraded_app),
+                base_url=ORIGIN,
+                headers={"Origin": ORIGIN},
+            ) as browser,
+        ):
+            assert upgraded_app.state.identity.hidden_accounts == 1
+            token = upgraded_app.state.identity.issue_handoff()
+            start = await browser.post("/api/local/session", json={"token": token})
+            assert start.status_code == 200
+            assert start.json()["show_adopted_password"] is True
+            opened = await browser.post(
+                "/api/local/session/password",
+                json={
+                    "challenge": start.json()["challenge"],
+                    "password": SAMPLE_PASSWORD,
+                },
+            )
+            assert opened.status_code == 200
+            browser.headers[KEY] = opened.json()["session_key"]
+            profile = await browser.get("/api/current-user")
+            assert profile.status_code == 200
+            assert UUID(profile.json()["id"]) == admin_id

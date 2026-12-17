@@ -19,9 +19,9 @@ from tests.extension_sample import (
     SampleSignInExtension,
 )
 from tests.test_extension_loader import install
+from tests.test_identities import login
 
 from .conftest import AccountFactory
-from .test_auth import login
 
 SAMPLE_PATH = "/api/x/sample/api/auth/me"
 
@@ -134,7 +134,7 @@ async def test_surface_without_extensions(
 ) -> None:
     for path in ("/api/extensions", "/api/features"):
         assert (await client.get(path)).status_code == 401
-    await login(client, (await account_factory()).email)
+    await login(client, (await account_factory()).id)
     assert [
         item
         for item in (await client.get("/api/extensions")).json()
@@ -232,12 +232,7 @@ async def test_sample_uses_application_request_checks(
     client: AsyncClient, account_factory: AccountFactory
 ) -> None:
     assert (await client.post(SAMPLE_PATH)).status_code == 401
-    await login(client, (await account_factory(must_change=True)).email)
-    response = await client.post(SAMPLE_PATH)
-    assert response.status_code == 403
-    assert response.json()["error"]["code"] == "auth.password_change_required"
-    client.cookies.clear()
-    await login(client, (await account_factory()).email)
+    await login(client, (await account_factory()).id)
     response = await client.post(SAMPLE_PATH, headers={"Origin": "https://other.test"})
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "auth.origin_not_allowed"
@@ -277,7 +272,7 @@ async def test_extension_error_envelopes(
     locked: str,
     message: str,
 ) -> None:
-    await login(client, (await account_factory(locale=locale)).email)
+    await login(client, (await account_factory(locale=locale)).id)
     response = await client.post(SAMPLE_PATH, params={"outcome": "locked"})
     assert response.status_code == 403
     assert response.json() == {
@@ -347,7 +342,7 @@ async def test_feature_failure_isolated_and_auth_connection_released(
             base_url="http://127.0.0.1:8000",
             headers={"Origin": "http://127.0.0.1:8000"},
         ) as client:
-            await login(client, user.email)
+            await login(client, user.id)
             response = await client.get("/api/features")
     assert response.status_code == 200
     assert response.json() == {

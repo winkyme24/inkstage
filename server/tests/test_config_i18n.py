@@ -72,9 +72,7 @@ def test_invalid_locales(overrides: dict[str, object]) -> None:
 
 
 def test_settings_error_hides_secret_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
-    setup_token = "example-setup-prefix-00000000000-example-setup-suffix"
     master_keys = "example-master-prefix-00000000000-example-master-suffix"
-    monkeypatch.setenv("INKSTAGE_SETUP_TOKEN", setup_token)
     monkeypatch.setenv("INKSTAGE_MASTER_KEYS", master_keys)
     monkeypatch.setenv("INKSTAGE_DEFAULT_LOCALE", "fr")
 
@@ -85,30 +83,8 @@ def test_settings_error_hides_secret_inputs(monkeypatch: pytest.MonkeyPatch) -> 
 
     message = str(exc.value)
     assert "input_value" not in message
-    for secret in (setup_token, master_keys):
-        assert secret[:20] not in message
-        assert secret[-20:] not in message
-
-
-@pytest.mark.parametrize("token", ["z", "z" * 31])
-def test_short_setup_token_invalid_at_startup(
-    token: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("INKSTAGE_SETUP_TOKEN", token)
-
-    with pytest.raises(ValidationError, match="at least 32 characters") as exc:
-        Settings(_env_file=None)
-
-    message = str(exc.value)
-    assert "setup_token" in message
-    assert "input_value" not in message
-    assert "zzzz" not in message
-
-
-def test_setup_token_accepts_32_characters(monkeypatch: pytest.MonkeyPatch) -> None:
-    token = "z" * 32
-    monkeypatch.setenv("INKSTAGE_SETUP_TOKEN", token)
-    assert Settings(_env_file=None).setup_token == token
+    assert master_keys[:20] not in message
+    assert master_keys[-20:] not in message
 
 
 def test_defaults_without_public_url(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -138,11 +114,10 @@ def test_explicit_public_url_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_empty_environment_uses_public_url_defaults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for name in ("PUBLIC_URL", "ALLOWED_ORIGINS", "COOKIE_SECURE", "SETUP_TOKEN"):
+    for name in ("PUBLIC_URL", "ALLOWED_ORIGINS", "COOKIE_SECURE"):
         monkeypatch.setenv(f"INKSTAGE_{name}", "")
     configured = Settings(_env_file=None)
     assert configured.public_origin is None
-    assert configured.setup_token is None
     monkeypatch.setenv("INKSTAGE_PUBLIC_URL", "http://inkstage.example")
     configured = Settings(_env_file=None)
     assert configured.allowed_origins == ("http://inkstage.example",)

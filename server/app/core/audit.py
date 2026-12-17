@@ -2,22 +2,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import and_, false, or_, select, true
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.errors import AppError
-from app.core.permissions import Account, Role
 from app.db.models.audit import AuditLog
 
 ACTIONS = frozenset(
     {
-        "user.created",
-        "user.disabled",
-        "user.enabled",
-        "user.role_changed",
-        "user.password_reset",
-        "audit.listed",
         "credentials.master_keys_rotated",
         "local.password_set",
         "local.password_changed",
@@ -30,7 +22,6 @@ FIELDS = frozenset(
     {
         "email",
         "display_name",
-        "role",
         "status",
         "locale",
         "password_hash",
@@ -84,7 +75,6 @@ class ExtensionAudit:
             raise ValueError("Unknown extension audit detail key")
         entry = AuditLog(
             actor_id=actor_id,
-            actor_role="system",  # Legacy storage placeholder until P5.
             action=action,
             target_type=target_type,
             target_id=target_id,
@@ -96,25 +86,16 @@ class ExtensionAudit:
 
 def record(
     session: AsyncSession,
-    actor: Account | UUID | None,
+    actor_id: UUID | None,
     action: str,
     target_type: str,
     target_id: UUID | None,
     details: dict[str, object],
 ) -> AuditLog:
-    if action not in ACTIONS or target_type not in {"user", "audit_log", "credential"}:
+    if action not in ACTIONS or target_type not in {"user", "credential"}:
         raise ValueError("Unknown audit action or target type")
-    if actor is not None and not isinstance(actor, UUID) and actor.role == Role.USER:
-        raise ValueError("Ordinary users cannot perform management actions")
     entry = AuditLog(
-        actor_id=actor
-        if isinstance(actor, UUID)
-        else actor.id
-        if actor is not None
-        else None,
-        actor_role=actor.role.value
-        if actor is not None and not isinstance(actor, UUID)
-        else "system",
+        actor_id=actor_id,
         action=action,
         target_type=target_type,
         target_id=target_id,
@@ -122,14 +103,6 @@ def record(
     )
     session.add(entry)
     return entry
-
-
-def visible_to(viewer: Account) -> ColumnElement[bool]:
-    if viewer.role == Role.ADMIN:
-        return true()
-    if viewer.role == Role.SUPER_ADMIN:
-        return AuditLog.actor_role == Role.OPERATOR.value
-    return false()
 
 
 async def list_entries(

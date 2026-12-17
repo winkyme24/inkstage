@@ -57,7 +57,7 @@ async def _current_user_for_update(
 
     # The session may have been revoked while this write waited for the user row.
     login_id: UUID | None = getattr(request.state, "core_login_session_id", None)
-    if login_id is not None and not await session.scalar(
+    if login_id is None or not await session.scalar(
         select(LoginSession.id).where(
             LoginSession.id == login_id,
             LoginSession.user_id == locked.id,

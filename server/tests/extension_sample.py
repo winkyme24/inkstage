@@ -1,4 +1,5 @@
 from collections.abc import Mapping, Sequence
+from datetime import timedelta
 from pathlib import Path
 from secrets import token_urlsafe
 from typing import Literal
@@ -6,13 +7,17 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.payer import Payer
 from app.core.app_error import AppError
 from app.core.auth import CurrentUser
-from app.core.identity import Identity
-from app.db.models import User
+from app.core.identity import Identity, create_session, revoke_session
+from app.core.security import token_digest
+from app.db.base import utc_now
+from app.db.models import LoginSession, User
+from app.db.session import WriteSession
 from app.extensions import (
     EXTENSION_API,
     Allowed,
@@ -120,16 +125,31 @@ class SampleSignInIdentity:
 
     def __init__(self, first: UUID, second: UUID) -> None:
         self.accounts = {"first": first, "second": second}
-        self.sessions: dict[str, tuple[UUID, str]] = {}
         self.pending = {first}
 
     async def current_user(self, request: Request) -> User | None:
-        login = self.sessions.get(request.cookies.get(self.cookie, ""))
-        if login is None or request.headers.get("X-Inkstage-Session-Key") != login[1]:
+        token = request.cookies.get(self.cookie)
+        key = request.headers.get("X-Inkstage-Session-Key")
+        if not token or not key:
             return None
         session: AsyncSession = request.state.read_session
-        user = await session.get(User, login[0])
-        request.state.password_change_required = login[0] in self.pending
+        row = (
+            await session.execute(
+                select(LoginSession.id, User)
+                .join(User, User.id == LoginSession.user_id)
+                .where(
+                    LoginSession.token_hash == token_digest(token),
+                    LoginSession.key_hash == token_digest(key),
+                    LoginSession.expires_at > utc_now(),
+                )
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        login_id, user = row
+        request.state.login_session_id = login_id
+        request.state.core_login_session_id = login_id
+        request.state.password_change_required = user.id in self.pending
         return user
 
     async def check_request(self, request: Request, user: User | None) -> None:
@@ -144,9 +164,17 @@ class SampleSignInIdentity:
         router = APIRouter()
 
         @router.post(self.path)
-        async def start(data: SampleSignIn, response: Response) -> dict[str, str]:
+        async def start(
+            data: SampleSignIn, response: Response, session: WriteSession
+        ) -> dict[str, str]:
             cookie, key = token_urlsafe(32), token_urlsafe(32)
-            self.sessions[cookie] = (self.accounts[data.account], key)
+            await create_session(
+                session,
+                self.accounts[data.account],
+                token_hash=token_digest(cookie),
+                key_hash=token_digest(key),
+                expires_at=utc_now() + timedelta(hours=1),
+            )
             response.set_cookie(self.cookie, cookie, httponly=True, samesite="strict")
             return {"session_key": key}
 
@@ -155,8 +183,13 @@ class SampleSignInIdentity:
             self.pending.discard(user.id)
 
         @router.delete(self.path, status_code=204)
-        async def end(request: Request, response: Response, user: CurrentUser) -> None:
-            self.sessions.pop(request.cookies[self.cookie])
+        async def end(
+            request: Request,
+            response: Response,
+            user: CurrentUser,
+            session: WriteSession,
+        ) -> None:
+            await revoke_session(session, user.id, request.state.login_session_id)
             response.delete_cookie(self.cookie)
 
         return [router]

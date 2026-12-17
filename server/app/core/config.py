@@ -36,15 +36,11 @@ class Settings(BaseSettings):
     local_network: bool = False
     cookie_secure: bool = True
     master_keys: str | None = Field(default=None, repr=False)
-    setup_token: str | None = Field(
-        default=None, min_length=32, repr=False, exclude=True
-    )
     allow_private_base_urls: bool = False
     outbound_proxy: HttpUrl | None = Field(default=None, repr=False, exclude=True)
     session_ttl_days: int = Field(default=30, ge=1)
     login_max_failures: int = Field(default=5, ge=1)
     allowed_origins: tuple[str, ...] = ()
-    policy_file: Path = SERVER_DIR / "config/policy.yaml"
     argon2_time_cost: int = Field(default=3, ge=1)
     argon2_memory_cost: int = Field(default=65536, ge=8)
     argon2_parallelism: int = Field(default=4, ge=1)
@@ -95,9 +91,6 @@ class Settings(BaseSettings):
                 self.allowed_origins = (origin,)
             if "cookie_secure" not in self.model_fields_set:
                 self.cookie_secure = self.public_url.scheme == "https"
-        if not self.policy_file.is_absolute():
-            self.policy_file = SERVER_DIR / self.policy_file
-        self.policy_file = self.policy_file.resolve()
         if not self.data_dir.is_absolute():
             self.data_dir = SERVER_DIR / self.data_dir
         self.data_dir = self.data_dir.resolve()

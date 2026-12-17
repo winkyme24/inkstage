@@ -13,7 +13,6 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.core.config import Settings
 from app.core.identity import create_user
-from app.core.permissions import Role
 from app.db.models import User
 from app.db.session import make_engine, make_write_session_factory
 from app.extensions.loader import LoadedExtension, discover_extensions
@@ -55,12 +54,9 @@ def account_factory(engine: AsyncEngine, account_db: None) -> AccountFactory:
                 return await fixture.create_account(
                     session, management=management, locale=locale
                 )
-            user = await create_user(
+            return await create_user(
                 session, display_name="Invented sample", locale=locale
             )
-            if management:
-                user.role = Role.ADMIN
-            return user
 
     return create
 

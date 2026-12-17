@@ -1,8 +1,9 @@
 import pytest
 from httpx import AsyncClient
 
+from tests.test_identities import login
+
 from .conftest import AccountFactory
-from .test_auth import login
 
 PATH = "/api/model-presets"
 
@@ -42,7 +43,7 @@ async def test_model_presets_shape_and_locale(
     gemini_gap: str,
 ) -> None:
     user = await account_factory(locale=locale)
-    await login(client, user.email)
+    await login(client, user.id)
     response = await client.get(PATH, headers={"Accept-Language": header})
     assert response.status_code == 200
     presets = {item["name"]: item for item in response.json()}
