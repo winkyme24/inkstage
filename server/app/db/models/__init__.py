@@ -7,6 +7,7 @@ from app.db.models.ideas import Idea
 from app.db.models.metering import Action, ModelCall, ModelCallPending, UsageEvent
 from app.db.models.outline import OutlineNode
 from app.db.models.projects import Project, ProjectRule
+from app.db.models.reviews import ReviewFinding, ReviewRun
 from app.db.models.scenes import (
     ManuscriptReceipt,
     OutputLayout,
@@ -36,6 +37,8 @@ __all__ = [
     "OutputLayout",
     "Project",
     "ProjectRule",
+    "ReviewFinding",
+    "ReviewRun",
     "Scene",
     "SceneAdaptation",
     "SceneCast",

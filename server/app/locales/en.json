@@ -198,5 +198,22 @@
   "validation.assist_figure_card_required": "Adopting a figure requires exactly one card.",
   "validation.outline_has_children": "An unplaced outline node cannot have children.",
   "assist.output_truncated": "The model reached its output limit before finishing.",
-  "assist.unparseable_output": "The model returned no usable assist items."
+  "assist.unparseable_output": "The model returned no usable assist items.",
+  "review.text_too_long": "The text exceeds the review limit of {limit} characters.",
+  "review.active": "Stop the review or wait for it to finish before erasing it.",
+  "review.export.title": "Scene review",
+  "review.export.based_on": "Based on the material sent for this review.",
+  "review.export.erased": "The review content was erased.",
+  "review.export.note": "Note",
+  "review.export.basis": "Basis",
+  "review.export.contradiction": "Contradiction",
+  "review.export.cause": "Cause",
+  "review.export.motive": "Motive",
+  "review.export.convenience": "Convenience",
+  "review.export.hard": "Hard",
+  "review.export.soft": "Soft",
+  "review.export.minor": "Minor",
+  "review.export.open": "Open",
+  "review.export.ignored": "Ignored",
+  "review.export.fixed": "Fixed"
 }

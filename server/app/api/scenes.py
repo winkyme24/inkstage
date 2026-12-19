@@ -6,6 +6,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.ai.router import AiRouter
@@ -19,6 +21,8 @@ from app.db.types import nusd_to_usd_str
 from app.services.entity_data import RevisionNumber, StrictFields, invalid_field
 from app.services.output_data import LayoutChange, ScreenplayForm
 from app.services.projects import project_repository, project_writer
+from app.services.review.runs import fail_scene_reviews
+from app.services.runner import Runner
 from app.services.scene_adaptations import (
     SceneAdaptations,
     prose_has_changed,
@@ -394,8 +398,23 @@ async def delete_scene(
     scene_id: UUID,
     revision: Annotated[int, Query(ge=1, le=2**31 - 1)],
     store: WriteStore,
+    request: Request,
 ) -> LayoutChanges:
     await store.delete(scene_id, revision)
+    ai: AiRouter = request.app.state.ai
+    interrupted = await fail_scene_reviews(
+        store.session,
+        store.project,
+        scene_id,
+        payers=ai.meter.payers,
+    )
+    if interrupted:
+        runner: Runner = request.app.state.runner
+
+        def stop_tasks(_: Session) -> None:
+            runner.interrupt(interrupted)
+
+        event.listen(store.session.sync_session, "after_commit", stop_tasks, once=True)
     return LayoutChanges(layout_changes=store.layout_changes)
 
 

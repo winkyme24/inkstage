@@ -17,6 +17,13 @@
       "adapted": "Adapted",
       "prose_changed": "Prose changed"
     },
+    "ReviewOffsetUnit": { "unicode_code_point": "Unicode code point" },
+    "ReviewBrowserOffsetUnit": { "utf16_code_unit": "UTF-16 code unit" },
+    "ReviewFindingState": {
+      "open": "Open",
+      "ignored": "Ignored",
+      "fixed": "Fixed"
+    },
     "FindingGapKind": { "gap": "Open gap" },
     "FindingRuleKind": { "rule": "Project rule" },
     "EstimateSource": {

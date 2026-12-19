@@ -115,6 +115,11 @@ def test_undo_classification_accounts_for_live_references() -> None:
         "actions.planned_input_sizes",
         # Archived snapshots and adoption bookkeeping tolerate missing targets.
         "entity_revisions.snapshot",
+        "review_runs.options",
+        "review_runs.prompt_versions",
+        "review_runs.manifest",
+        "review_runs.counts",
+        "review_findings.refs",
         # Trash anchors guide restore and do not keep a live node in place.
         "outline_nodes.deletion",
         "assist_runs.anchor",

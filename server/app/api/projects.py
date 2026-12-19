@@ -28,6 +28,7 @@ from app.services.projects import (
     project_children,
     project_repository,
 )
+from app.services.review.runs import interrupt_project as interrupt_project_reviews
 from app.services.runner import Runner
 
 router = APIRouter(prefix="/api/projects")
@@ -118,6 +119,14 @@ async def delete_project(
     ai: AiRouter = request.app.state.ai
     interrupted = await interrupt_project_runs(
         session, user.id, identifier, payers=ai.meter.payers
+    )
+    interrupted.extend(
+        await interrupt_project_reviews(
+            session,
+            user.id,
+            identifier,
+            payers=ai.meter.payers,
+        )
     )
     extensions: tuple[LoadedExtension, ...] = request.app.state.extensions
     for item in extensions:

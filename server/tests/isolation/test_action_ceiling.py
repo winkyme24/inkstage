@@ -30,6 +30,7 @@ from app.ai.types import (
 from app.core.config import SERVER_DIR
 from app.core.errors import AppError
 from app.db.models import ModelCall
+from app.db.types import nusd_to_usd_str
 from app.services.assist import runs as assist_runs
 from app.services.assist.tools import TOOLS
 from app.services.scene_context_data import SCENE_RUN_TOOLS
@@ -498,10 +499,11 @@ def test_operation_inventory() -> None:
         "api/playground.py": 2,
         "services/assist/runs.py": 1,
         "services/scene_generation.py": 2,
+        "services/review/runs.py": 1,
     }
 
 
-@pytest.mark.parametrize("tool", [*OUTLINE_INPUT, *sorted(SCENE_TOOLS)])
+@pytest.mark.parametrize("tool", [*OUTLINE_INPUT, *sorted(SCENE_TOOLS), "review"])
 @pytest.mark.parametrize("size", ["standard", "wide"])
 async def test_operation_ceiling_at_maximum_usage(reserving, client, tool, size):
     ai, payer, owner = reserving
@@ -529,6 +531,14 @@ async def test_operation_ceiling_at_maximum_usage(reserving, client, tool, size)
                 '{"items":[{"kind":"answer","content":{"text":"留一点雨声。"}}]}'
             )
         }
+    elif tool == "review":
+        scene_id, _, version_id = await with_prose(client, project_id, text)
+        url = f"/api/projects/{project_id}/scenes/{scene_id}/reviews"
+        body = {"version_id": version_id, "payer": payer.id}
+        ai.adapters = {"anthropic": MaxUsage('{"findings":[]}')}
+        preview = await client.post(f"{url}/preview", json=body)
+        assert preview.status_code == 200, preview.text
+        assert "quote" in preview.json() and "ceiling_usd" not in preview.json()
     elif tool == "screenplay_adapt":
         first, _, _ = await with_prose(client, project_id, text)
         second, _, _ = await with_prose(client, project_id, text[:800])
@@ -578,17 +588,26 @@ async def test_operation_ceiling_at_maximum_usage(reserving, client, tool, size)
     response = await client.post(url, json=body)
     assert response.status_code == 202, response.text
     data = response.json()
-    assert data["quote"]["ceiling"] is not None
-    result = await terminal(client, f"{url}/{data['id']}")
+    if tool == "review":
+        item = f"/api/projects/{project_id}/reviews/{data['id']}"
+        ceiling = preview.json()["quote"]["ceiling"]
+    else:
+        item = f"{url}/{data['id']}"
+        ceiling = data["quote"]["ceiling"]
+    assert ceiling is not None
+    result = await terminal(client, item)
     assert result["error_code"] != "ai.ceiling_reached", result
     async with ai.meter.read() as session:
-        action = await actions(session, owner).get(UUID(data["action_id"]))
+        action = await actions(session, owner).get(UUID(result["action_id"]))
         records = await calls(session, owner).list(
             extra=(ModelCall.action_id == action.id,)
         )
     assert action.planned_input_sizes is not None
     assert len(records) == expected_calls == len(action.planned_input_sizes)
     assert sum(record.ceiling_nusd for record in records) == action.ceiling_nusd
+    if tool == "review":
+        assert ceiling == nusd_to_usd_str(action.ceiling_nusd)
+        assert result["amount"] == {"unit": payer.unit, "value": "1"}
     reports = [
         record
         for record in payer.observed
@@ -598,3 +617,37 @@ async def test_operation_ceiling_at_maximum_usage(reserving, client, tool, size)
         report.cost_nusd == report.ceiling_nusd and not report.over_ceiling
         for report in reports
     )
+
+
+async def test_review_refuses_request_larger_than_its_plan(
+    reserving, client, monkeypatch
+):
+    ai, payer, owner = reserving
+    project_id = await project(client)
+    scene_id, _, version_id = await with_prose(client, project_id, "A lamp is lit.")
+    adapter = MaxUsage('{"findings":[]}')
+    ai.adapters = {"anthropic": adapter}
+    generate = ai.generate_text
+
+    async def oversize(context, capability, tier, request, **kwargs):
+        changed = request.model_copy(
+            update={
+                "messages": [*request.messages, Message(role="user", content="Extra")],
+            }
+        )
+        return await generate(context, capability, tier, changed, **kwargs)
+
+    monkeypatch.setattr(ai, "generate_text", oversize)
+    url = f"/api/projects/{project_id}/scenes/{scene_id}/reviews"
+    response = await client.post(
+        url, json={"version_id": version_id, "payer": payer.id}
+    )
+    assert response.status_code == 202, response.text
+    result = await terminal(
+        client, f"/api/projects/{project_id}/reviews/{response.json()['id']}"
+    )
+    assert result["status"] == "failed" and result["error_code"] == "ai.ceiling_reached"
+    async with ai.meter.read() as session:
+        assert not await calls(session, owner).list(
+            extra=(ModelCall.action_id == UUID(result["action_id"]),),
+        )
