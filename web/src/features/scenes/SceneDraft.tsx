@@ -70,6 +70,7 @@ type Props = {
   onCompare?: () => void;
   readingOrder?: SceneSummary[];
   onCompareScene?: (id: string) => void;
+  onReview?: (version: string) => void;
   draftFrom?: string;
   onDraftSourceOpened?: () => void;
 };
@@ -168,6 +169,7 @@ function DraftEditor({
   onCompare,
   readingOrder,
   onCompareScene,
+  onReview,
   draftFrom,
   onDraftSourceOpened,
 }: Props & { record: ProseDraft; backgroundNotice: ReactNode }) {
@@ -777,6 +779,7 @@ function DraftEditor({
                     : t("scenes:runEnd")
                 }
                 choose={(version) => open({ kind: "choose", version })}
+                review={format !== "screenplay" ? onReview : undefined}
                 replace={(version) => open({ kind: "replace", version })}
                 clear={() => open({ kind: "clear" })}
                 take={takeParagraph}

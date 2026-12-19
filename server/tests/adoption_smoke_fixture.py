@@ -206,6 +206,82 @@ class WorkbenchSmokeAdapter(AdoptionSmokeAdapter):
     async def generate_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> TextResult:
+        for message in request.messages:
+            if not message.content.startswith("TEXT UNDER REVIEW\n"):
+                continue
+            source = json.loads(message.content.split("\n", 1)[1])
+            text = "\n".join(line["text"] for line in source["paragraphs"])
+            if "等待审稿" in text:
+                await asyncio.sleep(30)
+            elif "雨夜渡口" in text:
+                await asyncio.sleep(3)
+            rows = []
+            if "雨夜渡口" in text:
+                for paragraph, quote, kind, severity, note, basis, refs in (
+                    (
+                        2,
+                        "点亮了最后一支油灯",
+                        "contradiction",
+                        "hard",
+                        "前一场最后一支油灯已经摔碎，这里没有交代另一支灯从哪来。",
+                        "上一场渡船上的油灯都碎了。",
+                        [{"ref": "E1", "quote": "最后一支油灯落地就碎了"}],
+                    ),
+                    (
+                        3,
+                        "直接走向东侧的木箱",
+                        "cause",
+                        "soft",
+                        "她第一次来渡口，可以补一句她怎么认出要找的箱子。",
+                        "本场没有交代木箱的标记。",
+                        [],
+                    ),
+                    (
+                        3,
+                        "取出一把铜钥匙",
+                        "motive",
+                        "soft",
+                        "她拿钥匙的时候还没有说要开哪扇门。",
+                        "前面只提到她是来等船的。",
+                        [],
+                    ),
+                    (
+                        4,
+                        "第三艘船刚好靠岸",
+                        "convenience",
+                        "minor",
+                        "可以交代船为什么偏偏这时候到。",
+                        "此前没有约定靠岸的时辰。",
+                        [],
+                    ),
+                    (
+                        1,
+                        "这一句根本没有写过",
+                        "cause",
+                        "minor",
+                        "这条会因引文对不上而丢弃。",
+                        "正文里没有这句话。",
+                        [],
+                    ),
+                ):
+                    rows.append(
+                        {
+                            "paragraph": paragraph,
+                            "quote": quote,
+                            "kind": kind,
+                            "severity": severity,
+                            "note": note,
+                            "basis": basis,
+                            "refs": refs,
+                        }
+                    )
+            return TextResult(
+                text="{"
+                if "损坏回复" in text
+                else json.dumps({"findings": rows}, ensure_ascii=False),
+                usage=Usage(token_in=100, token_out=60),
+                stop_reason="end",
+            )
         if (
             request.json_schema
             and request.json_schema.get("title") == "ApproachesOutput"

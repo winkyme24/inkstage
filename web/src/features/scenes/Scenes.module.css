@@ -358,3 +358,27 @@
     padding-inline: var(--space-0);
   }
 }
+.sceneTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  border-block-end: var(--border-width) solid var(--color-border);
+  padding-inline: var(--space-2);
+}
+
+.sceneTabs a {
+  display: inline-block;
+  padding: var(--space-2);
+  color: inherit;
+  text-decoration: none;
+  border-block-end: 3px solid transparent;
+}
+
+.sceneTabs a:hover {
+  background: var(--color-option-hover);
+}
+
+.sceneTabs a[aria-current="page"] {
+  border-block-end-color: var(--color-header-divider);
+  font-weight: var(--weight-strong);
+}

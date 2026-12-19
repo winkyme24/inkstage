@@ -393,6 +393,7 @@ async def test_explicit_version_and_long_text_warning(client, configured):
     )
     assert not preview["includes_style_samples"] and not preview["includes_outline_map"]
     assert preview["includes_hidden_card_sides"]
+    assert preview["usable_model"]
     assert fake.request is None
     started = await send(
         client, "POST", collection, status=202, json={"version_id": saved["id"]}

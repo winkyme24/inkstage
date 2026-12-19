@@ -2,6 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
+import type { components } from "../../api/schema";
 import { PrimaryAction, QuietAction } from "../../shared/Actions";
 import { Dialog } from "../../shared/Dialog";
 import { Notice } from "../../shared/Notice";
@@ -30,6 +31,21 @@ export type BudgetQuestion = {
   next: string | null;
 };
 
+export function RunProgress({
+  label,
+  active,
+}: {
+  label: string;
+  active?: boolean;
+}) {
+  return (
+    <span role="status">
+      {active && <span className={styles.runClock} aria-hidden="true" />}
+      {label}
+    </span>
+  );
+}
+
 const cutBlocks = {
   style_notes: 2,
   style_samples: 2,
@@ -48,15 +64,36 @@ export function SceneRunCost({
   unknown_cost_calls,
   unsettled_calls = 0,
   active,
+  amount,
+  total = false,
 }: {
   cost_usd?: string | null;
   known_cost_usd?: string | null;
   unknown_cost_calls?: number | null;
   unsettled_calls?: number | null;
   active?: boolean;
+  amount?: components["schemas"]["Amount"] | null;
+  total?: boolean;
 }) {
   const { t } = useTranslation();
   const pending = unsettled_calls ?? 0;
+  if (amount)
+    return t("review:payerAmount", { amount: amount.value, unit: amount.unit });
+  if (total && known_cost_usd != null)
+    return (
+      <>
+        {t("scenes:runCostLowerBound", {
+          amount: known_cost_usd,
+          count: unknown_cost_calls ?? 0,
+        })}
+        {pending > 0 && (
+          <>
+            {" "}
+            · <UnsettledCalls count={pending} />
+          </>
+        )}
+      </>
+    );
   if (active || pending > 0)
     return (
       <>
@@ -90,9 +127,38 @@ export function SceneRunCost({
     : t("scenes:runCost", { amount: cost_usd });
 }
 
-export function Estimate({ size }: { size: SendSize }) {
+export function Estimate({
+  size,
+  quote,
+}: {
+  size?: SendSize;
+  quote?: components["schemas"]["Quote"];
+}) {
   const { t } = useTranslation();
-  return size.estimate ? (
+  if (quote) {
+    const { low, high, ceiling, unit } = quote;
+    return (
+      <dl className={styles.quote}>
+        <div>
+          <dt>{t("review:usualCost")}</dt>
+          <dd>
+            {low !== null && high !== null
+              ? t("review:estimateRange", { low, high, unit })
+              : t("review:estimateUnknown")}
+          </dd>
+        </div>
+        <div>
+          <dt>{t("review:maximumCost")}</dt>
+          <dd>
+            {ceiling !== null
+              ? t("review:payerAmount", { amount: ceiling, unit })
+              : t("review:estimateUnknown")}
+          </dd>
+        </div>
+      </dl>
+    );
+  }
+  return size?.estimate ? (
     <p>
       {t("scenes:runEstimate", {
         low: size.estimate.low_usd,
@@ -124,6 +190,57 @@ export function EditBaseText({ base }: { base: SceneEditBase }) {
       </div>
     </section>
   );
+}
+
+export function useSceneCutNames(cuts: components["schemas"]["ContextCut"][]) {
+  const api = useApi();
+  const project = useProject();
+  const sceneCuts = cuts.some(
+    ({ kind, ids }) =>
+      Boolean(ids?.length) &&
+      ["earlier_text", "picked_text", "next_text", "reveal_lines"].includes(
+        kind,
+      ),
+  );
+  const outlineCuts = cuts.some(
+    ({ kind, ids }) =>
+      Boolean(ids?.length) && (kind === "outline" || kind === "surroundings"),
+  );
+  const scenes = useQuery({
+    queryKey: sceneKeys.list(project.id),
+    queryFn: ({ signal }) => loadScenes(api, project.id, signal),
+    enabled: sceneCuts,
+  });
+  const outline = useQuery({
+    queryKey: sceneKeys.outline(project.id),
+    queryFn: ({ signal }) => loadOutline(api, project.id, signal),
+    enabled: outlineCuts,
+  });
+  const cardIds = [
+    ...new Set(
+      cuts.flatMap(({ kind, ids }) => (kind === "cast" ? (ids ?? []) : [])),
+    ),
+  ];
+  const cards = useQueries({
+    queries: cardIds.map((id) => ({
+      queryKey: sceneKeys.card(project.id, id),
+      queryFn: async ({ signal }: { signal: AbortSignal }) =>
+        (
+          await api.GET("/api/projects/{project_id}/entities/{entity_id}", {
+            params: { path: { project_id: project.id, entity_id: id } },
+            signal,
+          })
+        ).data,
+    })),
+  });
+  const names = new Map([
+    ...(scenes.data ?? []).map(({ id, title }) => [id, title] as const),
+    ...(outline.data ?? []).map(({ id, title }) => [id, title] as const),
+    ...cards.flatMap(({ data }) =>
+      data ? [[data.id, data.name] as const] : [],
+    ),
+  ]);
+  return names;
 }
 
 export function SceneRunPreview({
@@ -179,51 +296,7 @@ export function SceneRunPreview({
   });
   const preview = query.data;
   const cuts = preview?.sizes.flatMap((entry) => entry.cut_details) ?? [];
-  const sceneCuts = cuts.some(
-    ({ kind, ids }) =>
-      Boolean(ids?.length) &&
-      ["earlier_text", "picked_text", "next_text", "reveal_lines"].includes(
-        kind,
-      ),
-  );
-  const outlineCuts = cuts.some(
-    ({ kind, ids }) =>
-      Boolean(ids?.length) && (kind === "outline" || kind === "surroundings"),
-  );
-  const scenes = useQuery({
-    queryKey: sceneKeys.list(project.id),
-    queryFn: ({ signal }) => loadScenes(api, project.id, signal),
-    enabled: sceneCuts,
-  });
-  const outline = useQuery({
-    queryKey: sceneKeys.outline(project.id),
-    queryFn: ({ signal }) => loadOutline(api, project.id, signal),
-    enabled: outlineCuts,
-  });
-  const cardIds = [
-    ...new Set(
-      cuts.flatMap(({ kind, ids }) => (kind === "cast" ? (ids ?? []) : [])),
-    ),
-  ];
-  const cards = useQueries({
-    queries: cardIds.map((id) => ({
-      queryKey: sceneKeys.card(project.id, id),
-      queryFn: async ({ signal }: { signal: AbortSignal }) =>
-        (
-          await api.GET("/api/projects/{project_id}/entities/{entity_id}", {
-            params: { path: { project_id: project.id, entity_id: id } },
-            signal,
-          })
-        ).data,
-    })),
-  });
-  const names = new Map([
-    ...(scenes.data ?? []).map(({ id, title }) => [id, title] as const),
-    ...(outline.data ?? []).map(({ id, title }) => [id, title] as const),
-    ...cards.flatMap(({ data }) =>
-      data ? [[data.id, data.name] as const] : [],
-    ),
-  ]);
+  const names = useSceneCutNames(cuts);
   const selected = preview?.sizes.find(
     (entry) => entry.context_size === (size ?? preview.selected_size),
   );

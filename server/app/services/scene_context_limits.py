@@ -334,6 +334,7 @@ def earlier_block(
     for picked, group in ((False, earlier), (True, picks)):
         omitted: list[UUID] = []
         shortened: list[UUID] = []
+        removed_characters: dict[UUID, int] = {}
         boundary = False
         for entry in group:
             if boundary:
@@ -361,6 +362,7 @@ def earlier_block(
             )
             if tail != entry.text:
                 shortened.append(entry.scene_id)
+                removed_characters[entry.scene_id] = len(entry.text) - len(tail)
                 boundary = not picked
         if not picked:
             omitted.extend(older_omitted)
@@ -371,6 +373,7 @@ def earlier_block(
                     ids=[*shortened, *omitted],
                     omitted=len(omitted),
                     shortened=len(shortened),
+                    removed_characters=removed_characters,
                 )
             )
     return Packed(

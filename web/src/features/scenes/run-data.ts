@@ -15,6 +15,7 @@ export type SceneEditBase = {
 export type SceneEdit = SceneEditBase & {
   tool: SceneEditTool;
   previousInstruction?: string;
+  instructionDraftId?: string;
 };
 
 export function isSceneEdit(tool: string): tool is SceneEditTool {

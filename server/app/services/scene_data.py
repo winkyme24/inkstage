@@ -46,6 +46,9 @@ class ContextCut(StrictFields):
     ids: list[UUID] = Field(default_factory=list)
     omitted: int = 0
     shortened: int = 0
+    removed_characters: dict[UUID, int] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
 
 
 def hash_text(text: str) -> str:
