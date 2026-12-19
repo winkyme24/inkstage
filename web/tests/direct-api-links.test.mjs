@@ -54,9 +54,14 @@ test("native browser requests to the API use the ticketed download helper", () =
         return;
       if (
         path === "features/transfer/api.ts" &&
-        value.startsWith("exportPath.replace(") &&
-        source.includes('query.set("ticket", data.ticket)') &&
-        source.includes('api.POST("/api/projects/{project_id}/export/ticket"')
+        value === 'path + "?" + query' &&
+        source.includes('query.set("ticket", ticket)') &&
+        source.includes(
+          'api.POST("/api/projects/{project_id}/export/ticket"',
+        ) &&
+        source.includes(
+          '"/api/projects/{project_id}/reviews/{run_id}/export/ticket"',
+        )
       )
         return;
       unexpected.push(`${path}: ${value}`);

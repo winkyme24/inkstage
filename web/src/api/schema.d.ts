@@ -1842,6 +1842,10 @@ export interface components {
              * @default 0
              */
             omitted: number;
+            /** Removed Characters */
+            removed_characters?: {
+                [key: string]: number;
+            };
             /**
              * Shortened
              * @default 0
@@ -4040,6 +4044,8 @@ export interface components {
             pov_shortened: boolean;
             /** Text Characters */
             text_characters: number;
+            /** Usable Model */
+            usable_model: boolean;
         };
         /** ReviewPayerPreview */
         ReviewPayerPreview: {
@@ -4093,6 +4099,8 @@ export interface components {
             quote: components["schemas"]["Quote"];
             /** Text Characters */
             text_characters: number;
+            /** Usable Model */
+            usable_model: boolean;
         };
         /** ReviewPayerRunDetail */
         ReviewPayerRunDetail: {

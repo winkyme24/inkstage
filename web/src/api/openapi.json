@@ -958,6 +958,16 @@
             "title": "Omitted",
             "type": "integer"
           },
+          "removed_characters": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Removed Characters",
+            "type": "object"
+          },
           "shortened": {
             "default": 0,
             "title": "Shortened",
@@ -7866,6 +7876,10 @@
           "text_characters": {
             "title": "Text Characters",
             "type": "integer"
+          },
+          "usable_model": {
+            "title": "Usable Model",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7878,6 +7892,7 @@
           "per_call_characters",
           "cut_details",
           "pov_shortened",
+          "usable_model",
           "text_characters",
           "long_text_warning",
           "blocks",
@@ -7977,6 +7992,10 @@
           "text_characters": {
             "title": "Text Characters",
             "type": "integer"
+          },
+          "usable_model": {
+            "title": "Usable Model",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7989,6 +8008,7 @@
           "per_call_characters",
           "cut_details",
           "pov_shortened",
+          "usable_model",
           "text_characters",
           "long_text_warning",
           "blocks",

@@ -55,6 +55,7 @@ export function RuleEditor({
   close,
   refresh,
   saved,
+  draftId,
 }: {
   ruleId: string;
   initial: RuleFields;
@@ -63,6 +64,7 @@ export function RuleEditor({
   close: () => void;
   refresh: () => void;
   saved: (pendingRule?: string) => void;
+  draftId?: string;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
@@ -92,9 +94,9 @@ export function RuleEditor({
       accountId,
       projectId: id,
       resource: ruleResource,
-      resourceId: ruleId,
+      resourceId: draftId ?? ruleId,
     }),
-    [accountId, id, ruleId],
+    [accountId, id, ruleId, draftId],
   );
   const editor = useDraftedRecord<Edits<RuleFields>, RuleFields>({
     store,
@@ -241,7 +243,7 @@ export function RuleEditor({
 
   function requestClose() {
     setDiscardFailed(false);
-    if (editor.cancel.request()) close();
+    if (draftId || editor.cancel.request()) close();
   }
 
   return (

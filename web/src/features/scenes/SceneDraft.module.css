@@ -48,6 +48,22 @@
   outline-color: var(--color-focus-on-header);
 }
 
+.sceneHeader nav {
+  border-block-end: 0;
+  padding-inline: 0;
+  color: var(--color-nav);
+}
+
+.sceneHeader nav a:is(:hover, [aria-current="page"]) {
+  color: var(--color-nav-current);
+  background: var(--color-nav-hover-surface);
+  border-block-end-color: var(--color-nav-indicator);
+}
+
+.sceneHeader nav a:focus-visible {
+  outline-color: var(--color-focus-on-header);
+}
+
 .sceneHeader > :last-child {
   margin-inline-start: auto;
 }

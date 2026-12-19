@@ -113,6 +113,12 @@ def test_earlier_text_keeps_a_paragraph_suffix_and_caps_individual_picks(
     assert [row["text"] for row in rows] == ["Nearest paragraph", "Picked paragraph"]
     assert packed.cuts[0].ids == [near.scene_id, far.scene_id]
     assert packed.cuts[1].ids == [pick.scene_id]
+    assert packed.cuts[0].removed_characters == {
+        near.scene_id: 8100 + len(paragraph_break)
+    }
+    assert packed.cuts[1].removed_characters == {
+        pick.scene_id: 4000 + len(paragraph_break)
+    }
     assert packed.earlier[0].characters == len("Nearest paragraph")
 
 

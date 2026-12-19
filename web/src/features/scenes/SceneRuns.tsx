@@ -31,6 +31,7 @@ import type { SceneEdit, SceneRun, SceneRunRequest } from "./run-data";
 import type { Scene } from "./scene-data";
 import {
   EditBaseText,
+  RunProgress,
   Estimate,
   SceneRunCost,
   SceneRunPreview,
@@ -136,7 +137,10 @@ export function SceneRuns({
     t("scenes:runAskDirection"),
   );
   const reviseDraft = useHelpDraft<{ instruction: string }>(
-    { ...draftScope, resourceId: `${scene.id}:revise` },
+    {
+      ...draftScope,
+      resourceId: edit?.instructionDraftId ?? `${scene.id}:revise`,
+    },
     t("scenes:reviseText"),
   );
   const continueDraft = useHelpDraft<{ instruction: string }>(
@@ -463,9 +467,10 @@ export function SceneRuns({
     <section className={styles.runResult}>
       <div className={styles.actions}>
         <h2>{sceneToolTitle(t, current.tool)}</h2>
-        <span role="status">
-          {t(`common:codes.RunStatus.${current.status}`)}
-        </span>
+        <RunProgress
+          label={t(`common:codes.RunStatus.${current.status}`)}
+          active={active}
+        />
         {active && (
           <QuietAction disabled={stopping} onClick={() => void stop()}>
             {t("scenes:runStop")}

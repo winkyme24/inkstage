@@ -19,6 +19,7 @@ export type ExportOptions =
     };
 
 const exportPath = "/api/projects/{project_id}/export";
+const reviewExportPath = "/api/projects/{project_id}/reviews/{run_id}/export";
 const exceedsHeader = "Inkstage-Import-Exceeds";
 const maxImportBytes = 20 * 1024 * 1024;
 
@@ -63,14 +64,72 @@ export async function requestBrowserDownload(
   signal?: AbortSignal,
 ) {
   const query = await ticketedQuery(api, projectId, options, signal);
+  clickTicketedDownload(
+    exportPath.replace("{project_id}", encodeURIComponent(projectId)),
+    query.get("ticket")!,
+    query,
+  );
+}
+
+function clickTicketedDownload(
+  path: string,
+  ticket: string,
+  query = new URLSearchParams(),
+) {
+  query.set("ticket", ticket);
   const link = document.createElement("a");
-  link.href =
-    exportPath.replace("{project_id}", encodeURIComponent(projectId)) +
-    "?" +
-    query;
+  link.href = path + "?" + query;
   link.download = "";
   link.setAttribute("referrerpolicy", "no-referrer");
   link.click();
+}
+
+async function reviewTicket(
+  api: Api,
+  path: { project_id: string; run_id: string },
+  signal?: AbortSignal,
+) {
+  const { data } = await api.POST(
+    "/api/projects/{project_id}/reviews/{run_id}/export/ticket",
+    {
+      params: { path },
+      body: { query: "" },
+      signal,
+    },
+  );
+  signal?.throwIfAborted();
+  if (!data?.ticket) throw new Error("Missing download ticket");
+  return data.ticket;
+}
+
+export async function previewReviewMarkdown(
+  api: Api,
+  path: { project_id: string; run_id: string },
+  signal: AbortSignal,
+) {
+  const ticket = await reviewTicket(api, path, signal);
+  return (
+    await api.GET(reviewExportPath, {
+      params: { path },
+      querySerializer: () => new URLSearchParams({ ticket }).toString(),
+      parseAs: "text",
+      signal,
+    })
+  ).data as string;
+}
+
+export async function downloadReviewMarkdown(
+  api: Api,
+  path: { project_id: string; run_id: string },
+  signal?: AbortSignal,
+) {
+  const ticket = await reviewTicket(api, path, signal);
+  clickTicketedDownload(
+    reviewExportPath
+      .replace("{project_id}", encodeURIComponent(path.project_id))
+      .replace("{run_id}", encodeURIComponent(path.run_id)),
+    ticket,
+  );
 }
 
 async function requestExport(

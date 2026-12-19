@@ -30,6 +30,7 @@ import { SceneExport } from "./SceneExport";
 import { SceneNameDialog } from "./SceneNameDialog";
 import { ScenePlan } from "./ScenePlan";
 import { SceneDraft } from "./SceneDraft";
+import { SceneReview } from "./SceneReview";
 import { sceneKeys } from "./keys";
 import {
   loadOutline,
@@ -51,8 +52,20 @@ export function Scenes() {
   const cache = useQueryClient();
   const { scene: routeScene } = useParams();
   const [search] = useSearchParams();
+  const reviewRuns = useRef(new Map<string, string>());
+  const [reviewChoices, setReviewChoices] = useState<Record<string, string>>(
+    {},
+  );
   const comparing = search.get("view") === "compare";
+  const reviewing = search.get("view") === "review";
   const writing = comparing || search.get("view") === "write";
+  const wide = writing || (reviewing && search.has("run"));
+  const tabs = [
+    ["plan", t("review:tabs.plan")],
+    ["compare", t("review:tabs.compare")],
+    ["write", t("review:tabs.write")],
+    ["review", t("review:tabs.review")],
+  ] as const;
   const [mode, setMode] = useState<"plan" | "order" | "deleted">(
     search.get("view") === "deleted" ? "deleted" : "plan",
   );
@@ -83,6 +96,12 @@ export function Scenes() {
   });
   const scenes = list.data ?? [];
   const selected = routeScene ?? scenes[0]?.id;
+  const reviewRun = search.get("run");
+  useEffect(() => {
+    if (!reviewing || !selected) return;
+    if (reviewRun) reviewRuns.current.set(selected, reviewRun);
+    else reviewRuns.current.delete(selected);
+  }, [reviewing, selected, reviewRun]);
   const detail = useQuery({
     queryKey: sceneKeys.detail(project.id, selected ?? ""),
     enabled: Boolean(selected) && mode === "plan",
@@ -115,6 +134,25 @@ export function Scenes() {
     setMode("plan");
     setReadingOrderOpen(false);
     void navigate(scenePath(project.id, id));
+  }
+
+  function selectScene(id: string) {
+    if (!reviewing) {
+      show(id);
+      return;
+    }
+    setMode("plan");
+    setReadingOrderOpen(false);
+    void navigate(reviewPath(id));
+  }
+
+  function reviewPath(id: string) {
+    const run =
+      reviewing && selected === id ? reviewRun : reviewRuns.current.get(id);
+    return (
+      scenePath(project.id, id) +
+      `?view=review${run ? `&run=${encodeURIComponent(run)}` : ""}`
+    );
   }
 
   function openDraft(id: string) {
@@ -348,11 +386,39 @@ export function Scenes() {
       />
     );
   }
+  const sceneTabs = detail.data && mode === "plan" && (
+    <nav className={styles.sceneTabs} aria-label={t("review:sceneViews")}>
+      {tabs.map(([view, label]) => (
+        <Link
+          key={view}
+          to={
+            view === "review"
+              ? reviewPath(detail.data.id)
+              : scenePath(project.id, detail.data.id) +
+                (view === "plan" ? "" : `?view=${view}`)
+          }
+          aria-current={
+            (comparing
+              ? "compare"
+              : reviewing
+                ? "review"
+                : writing
+                  ? "write"
+                  : "plan") === view
+              ? "page"
+              : undefined
+          }
+        >
+          {label}
+        </Link>
+      ))}
+    </nav>
+  );
   return (
     <ProjectPage
-      layout={writing ? undefined : "scenes"}
+      layout={wide ? undefined : "scenes"}
       sidebar={
-        writing ? undefined : (
+        wide ? undefined : (
           <>
             <QuietAction
               className={styles.sidebarToggle}
@@ -419,7 +485,7 @@ export function Scenes() {
                     label={t("scenes:placedScenes")}
                     rows={rows(placed, true)}
                     selectedId={selected}
-                    onSelect={show}
+                    onSelect={selectScene}
                     keyboardNavigation
                     density="compact"
                     layout="scene"
@@ -432,7 +498,7 @@ export function Scenes() {
                         label={t("scenes:unplaced")}
                         rows={rows(unplaced, false)}
                         selectedId={selected}
-                        onSelect={show}
+                        onSelect={selectScene}
                         keyboardNavigation
                         density="compact"
                         layout="scene"
@@ -461,6 +527,7 @@ export function Scenes() {
       }
     >
       <div className={styles.main}>
+        {!reviewing && !writing && sceneTabs}
         <GroupingNotice
           projectId={project.id}
           changes={grouping}
@@ -639,6 +706,26 @@ export function Scenes() {
           selected ? (
             <LoadingState />
           ) : null
+        ) : reviewing ? (
+          <SceneReview
+            key={detail.data.id}
+            scene={detail.data}
+            scenes={scenes}
+            store={store}
+            preferredVersion={
+              reviewChoices[detail.data.id] ??
+              search.get("version") ??
+              undefined
+            }
+            tabs={sceneTabs}
+            reviewPath={reviewPath}
+            onVersionChoice={(version) =>
+              setReviewChoices((previous) => ({
+                ...previous,
+                [detail.data.id]: version,
+              }))
+            }
+          />
         ) : writing ? (
           <SceneDraft
             scene={detail.data}
@@ -650,6 +737,20 @@ export function Scenes() {
             onSceneSaved={update}
             comparing={comparing}
             readingOrder={scenes}
+            sceneTabs={sceneTabs}
+            onReview={(version) => {
+              const id = detail.data.id;
+              actionFocus.request(() =>
+                document.querySelector<HTMLElement>(
+                  `[data-scene-review-title="${id}"]`,
+                ),
+              );
+              setReviewChoices((previous) => ({ ...previous, [id]: version }));
+              void navigate(
+                scenePath(project.id, id) +
+                  `?view=review&version=${encodeURIComponent(version)}`,
+              );
+            }}
             onCompare={() =>
               void navigate(
                 scenePath(project.id, detail.data!.id) + "?view=compare",

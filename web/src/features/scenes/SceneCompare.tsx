@@ -27,6 +27,7 @@ import styles from "./SceneRuns.module.css";
 type CompareActions = {
   choose: (version: SceneVersion) => void;
   replace: (version: SceneVersion) => void;
+  review?: (version: string) => void;
   clear: () => void;
   take: (version: SceneVersion, paragraph: string) => Promise<boolean>;
   startEdit?: (edit: SceneEdit) => void;
@@ -315,6 +316,7 @@ function ReadingPage({
   jumpTo,
   choose,
   replace,
+  review,
   clear,
   take,
   startEdit,
@@ -649,6 +651,11 @@ function ReadingPage({
         <QuietAction onClick={() => replace(version)}>
           {t("scenes:replaceDraft")}
         </QuietAction>
+        {review && (
+          <QuietAction onClick={() => review(version.id)}>
+            {t("review:reviewVersion")}
+          </QuietAction>
+        )}
         <PrimaryAction onClick={() => (chosen ? clear() : choose(version))}>
           {chosen ? t("scenes:clearChoice") : t("scenes:chooseVersion")}
         </PrimaryAction>

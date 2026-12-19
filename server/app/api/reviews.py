@@ -158,6 +158,7 @@ class ReviewRunPage(BaseModel):
 
 
 class ReviewPreview(ContextSize):
+    usable_model: bool
     text_characters: int
     long_text_warning: bool
     calls: int = 1
@@ -200,6 +201,7 @@ async def preview_review(
     estimate = await estimate_review(ai, session, project, payer, prepared)
     payload = {
         **prepared.preview.model_dump(exclude={"estimate"}),
+        "usable_model": all(call.candidates for call in estimate.calls),
         "text_characters": prepared.manifest["text_characters"],
         "long_text_warning": prepared.manifest["long_text_warning"],
         "blocks": prepared.manifest["block_sizes"],
