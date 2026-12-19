@@ -99,5 +99,6 @@
 | Drop extension trigger functions in test cleanup | [Task 109](109-extension-cleanup-functions.md). |
 | Review of a scene's text: the logic reviewer (backend) | [Task 110](110-review-logic.md). |
 | The review screen | [Task 111](111-web-review.md). After task 110. |
+| Stabilize the outline adoption smoke test | [Task 112](112-adoption-smoke-flake.md). |
 
 Review follow-ups and postponed work are in the [backlog](backlog.md).
