@@ -1035,6 +1035,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Project Reviews */
+        get: operations["list_project_reviews_api_projects__project_id__reviews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/reviews/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Review */
+        get: operations["read_review_api_projects__project_id__reviews__run_id__get"];
+        put?: never;
+        post?: never;
+        /** Erase Review */
+        delete: operations["erase_review_api_projects__project_id__reviews__run_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/reviews/{run_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Review */
+        get: operations["export_review_api_projects__project_id__reviews__run_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/reviews/{run_id}/export/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue Review Ticket */
+        post: operations["issue_review_ticket_api_projects__project_id__reviews__run_id__export_ticket_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/reviews/{run_id}/findings/{finding_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change Finding */
+        patch: operations["change_finding_api_projects__project_id__reviews__run_id__findings__finding_id__patch"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/reviews/{run_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Review */
+        post: operations["stop_review_api_projects__project_id__reviews__run_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/rules": {
         parameters: {
             query?: never;
@@ -1315,6 +1418,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/scenes/{scene_id}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Scene Reviews */
+        get: operations["list_scene_reviews_api_projects__project_id__scenes__scene_id__reviews_get"];
+        put?: never;
+        /** Start Review */
+        post: operations["start_review_api_projects__project_id__scenes__scene_id__reviews_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/scenes/{scene_id}/reviews/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Review */
+        post: operations["preview_review_api_projects__project_id__scenes__scene_id__reviews_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/scenes/{scene_id}/versions": {
         parameters: {
             query?: never;
@@ -1533,6 +1671,13 @@ export interface components {
              * @enum {string}
              */
             state: "allowed";
+        };
+        /** Amount */
+        Amount: {
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: string;
         };
         /** Anchor */
         Anchor: {
@@ -3761,8 +3906,528 @@ export interface components {
             state: components["schemas"]["State"];
             title: components["schemas"]["Title"];
         };
+        /** ReviewChangeFinding */
+        ReviewChangeFinding: {
+            state: components["schemas"]["ReviewFindingState"];
+        };
         /** @enum {string} */
         ReviewCheck: "logic" | "setting" | "knowledge" | "motive" | "providence";
+        ReviewCostedRun: components["schemas"]["ReviewRunListItem"] | components["schemas"]["ReviewPayerRunListItem"];
+        /** ReviewFindingOutput */
+        ReviewFindingOutput: {
+            /** Agreement */
+            agreement: string;
+            /** Ambiguous */
+            ambiguous: boolean;
+            /** Basis */
+            basis: string | null;
+            /**
+             * Chosen
+             * @default false
+             */
+            chosen: boolean;
+            /**
+             * End
+             * @description Exclusive offset in Unicode code points in the stored text
+             */
+            end: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Note */
+            note: string | null;
+            /** Paragraph */
+            paragraph: number;
+            /** Position */
+            position: number;
+            /** Quote */
+            quote: string | null;
+            /** Refs */
+            refs: {
+                [key: string]: unknown;
+            }[];
+            /** Reviewer */
+            reviewer: string;
+            /** Severity */
+            severity: string;
+            /**
+             * Start
+             * @description Inclusive offset in Unicode code points in the stored text
+             */
+            start: number;
+            /** State */
+            state: string;
+            /**
+             * Utf16 End
+             * @description Exclusive offset for JavaScript string slicing
+             */
+            utf16_end: number;
+            /**
+             * Utf16 Start
+             * @description Inclusive offset for JavaScript string slicing
+             */
+            utf16_start: number;
+            /**
+             * Working
+             * @default false
+             */
+            working: boolean;
+        };
+        /** @enum {string} */
+        ReviewFindingState: "open" | "ignored" | "fixed";
+        /** ReviewOwnKeysPreview */
+        ReviewOwnKeysPreview: {
+            /** Available */
+            available: boolean;
+            /** Blocks */
+            blocks: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Calls
+             * @default 1
+             */
+            calls: number;
+            /** Ceiling Usd */
+            ceiling_usd: string | null;
+            /** Common Blocks */
+            common_blocks: components["schemas"]["ContextBlockSize"][];
+            /** Common Characters */
+            common_characters: number;
+            context_digest: components["schemas"]["Digest"];
+            context_size: components["schemas"]["Size"];
+            /** Cut Details */
+            cut_details: components["schemas"]["ContextCut"][];
+            /** Expected High Usd */
+            expected_high_usd: string | null;
+            /** Expected Low Usd */
+            expected_low_usd: string | null;
+            /**
+             * Includes Hidden Card Sides
+             * @default true
+             */
+            includes_hidden_card_sides: boolean;
+            /**
+             * Includes Outline Map
+             * @default false
+             */
+            includes_outline_map: boolean;
+            /**
+             * Includes Style Samples
+             * @default false
+             */
+            includes_style_samples: boolean;
+            /** Limit */
+            limit: number;
+            /** Long Text Warning */
+            long_text_warning: boolean;
+            /**
+             * Output Cap Tokens
+             * @default 8000
+             */
+            output_cap_tokens: number;
+            /** Per Call Characters */
+            per_call_characters: number[];
+            /** Pov Shortened */
+            pov_shortened: boolean;
+            /** Text Characters */
+            text_characters: number;
+        };
+        /** ReviewPayerPreview */
+        ReviewPayerPreview: {
+            /** Available */
+            available: boolean;
+            /** Blocks */
+            blocks: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Calls
+             * @default 1
+             */
+            calls: number;
+            /** Common Blocks */
+            common_blocks: components["schemas"]["ContextBlockSize"][];
+            /** Common Characters */
+            common_characters: number;
+            context_digest: components["schemas"]["Digest"];
+            context_size: components["schemas"]["Size"];
+            /** Cut Details */
+            cut_details: components["schemas"]["ContextCut"][];
+            /**
+             * Includes Hidden Card Sides
+             * @default true
+             */
+            includes_hidden_card_sides: boolean;
+            /**
+             * Includes Outline Map
+             * @default false
+             */
+            includes_outline_map: boolean;
+            /**
+             * Includes Style Samples
+             * @default false
+             */
+            includes_style_samples: boolean;
+            /** Limit */
+            limit: number;
+            /** Long Text Warning */
+            long_text_warning: boolean;
+            /**
+             * Output Cap Tokens
+             * @default 8000
+             */
+            output_cap_tokens: number;
+            /** Per Call Characters */
+            per_call_characters: number[];
+            /** Pov Shortened */
+            pov_shortened: boolean;
+            quote: components["schemas"]["Quote"];
+            /** Text Characters */
+            text_characters: number;
+        };
+        /** ReviewPayerRunDetail */
+        ReviewPayerRunDetail: {
+            /** Action Id */
+            action_id: string | null;
+            amount: components["schemas"]["Amount"] | null;
+            /**
+             * Browser Offset Unit
+             * @default utf16_code_unit
+             * @constant
+             */
+            browser_offset_unit: "utf16_code_unit";
+            /** Counts */
+            counts: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Erased At */
+            erased_at: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Findings */
+            findings: components["schemas"]["ReviewFindingOutput"][];
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Independence */
+            independence: string;
+            /** Manifest */
+            manifest: {
+                [key: string]: unknown;
+            };
+            /**
+             * Offset Unit
+             * @default unicode_code_point
+             * @constant
+             */
+            offset_unit: "unicode_code_point";
+            /** Options */
+            options: {
+                [key: string]: unknown;
+            };
+            /** Outcome */
+            outcome: string | null;
+            /** Prompt Versions */
+            prompt_versions: {
+                [key: string]: number;
+            };
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Status */
+            status: string;
+            /** Step */
+            step: string | null;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+        };
+        /** ReviewPayerRunListItem */
+        ReviewPayerRunListItem: {
+            /** Action Id */
+            action_id: string | null;
+            amount: components["schemas"]["Amount"] | null;
+            /** Counts */
+            counts: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Erased At */
+            erased_at: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Outcome */
+            outcome: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Status */
+            status: string;
+            /** Step */
+            step: string | null;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+        };
+        /** ReviewRunDetail */
+        ReviewRunDetail: {
+            /** Action Id */
+            action_id: string | null;
+            /**
+             * Browser Offset Unit
+             * @default utf16_code_unit
+             * @constant
+             */
+            browser_offset_unit: "utf16_code_unit";
+            /** Cost Usd */
+            cost_usd: string | null;
+            /** Counts */
+            counts: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Erased At */
+            erased_at: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Findings */
+            findings: components["schemas"]["ReviewFindingOutput"][];
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Independence */
+            independence: string;
+            /** Known Cost Usd */
+            known_cost_usd: string;
+            /** Manifest */
+            manifest: {
+                [key: string]: unknown;
+            };
+            /**
+             * Offset Unit
+             * @default unicode_code_point
+             * @constant
+             */
+            offset_unit: "unicode_code_point";
+            /** Options */
+            options: {
+                [key: string]: unknown;
+            };
+            /** Outcome */
+            outcome: string | null;
+            /** Prompt Versions */
+            prompt_versions: {
+                [key: string]: number;
+            };
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Status */
+            status: string;
+            /** Step */
+            step: string | null;
+            /** Unknown Cost Calls */
+            unknown_cost_calls: number;
+            /** Unsettled Calls */
+            unsettled_calls: number;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+        };
+        /** ReviewRunListItem */
+        ReviewRunListItem: {
+            /** Action Id */
+            action_id: string | null;
+            /** Cost Usd */
+            cost_usd: string | null;
+            /** Counts */
+            counts: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Erased At */
+            erased_at: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Known Cost Usd */
+            known_cost_usd: string;
+            /** Outcome */
+            outcome: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Status */
+            status: string;
+            /** Step */
+            step: string | null;
+            /** Unknown Cost Calls */
+            unknown_cost_calls: number;
+            /** Unsettled Calls */
+            unsettled_calls: number;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+        };
+        /** ReviewRunPage */
+        ReviewRunPage: {
+            /** Items */
+            items: components["schemas"]["ReviewCostedRun"][];
+            /** Next Offset */
+            next_offset: number | null;
+        };
+        /** ReviewRunSummary */
+        ReviewRunSummary: {
+            /** Action Id */
+            action_id: string | null;
+            /** Counts */
+            counts: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Erased At */
+            erased_at: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Outcome */
+            outcome: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Status */
+            status: string;
+            /** Step */
+            step: string | null;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+        };
+        /** ReviewStart */
+        ReviewStart: {
+            /** Draft Revision */
+            draft_revision?: number | null;
+            /** Payer */
+            payer?: string | null;
+            /** Version Id */
+            version_id?: string | null;
+        };
+        /** ReviewStarted */
+        ReviewStarted: {
+            /** Action Id */
+            action_id: string | null;
+            /** Counts */
+            counts: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Erased At */
+            erased_at: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Long Text Warning */
+            long_text_warning: boolean;
+            /** Outcome */
+            outcome: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Status */
+            status: string;
+            /** Step */
+            step: string | null;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+        };
         RevisionNumber: number;
         /** RevisionRequest */
         RevisionRequest: {
@@ -7545,6 +8210,239 @@ export interface operations {
             };
         };
     };
+    list_project_reviews_api_projects__project_id__reviews_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewRunPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_review_api_projects__project_id__reviews__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewRunDetail"] | components["schemas"]["ReviewPayerRunDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    erase_review_api_projects__project_id__reviews__run_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_review_api_projects__project_id__reviews__run_id__export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    issue_review_ticket_api_projects__project_id__reviews__run_id__export_ticket_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DownloadTicketInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadTicketOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_finding_api_projects__project_id__reviews__run_id__findings__finding_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                run_id: string;
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewChangeFinding"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewFindingOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_review_api_projects__project_id__reviews__run_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewRunSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_project_rules_api_projects__project_id__rules_get: {
         parameters: {
             query?: {
@@ -8372,6 +9270,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SceneDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_scene_reviews_api_projects__project_id__scenes__scene_id__reviews_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewRunPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_review_api_projects__project_id__scenes__scene_id__reviews_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewStart"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_review_api_projects__project_id__scenes__scene_id__reviews_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewStart"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewOwnKeysPreview"] | components["schemas"]["ReviewPayerPreview"];
                 };
             };
             /** @description Validation Error */

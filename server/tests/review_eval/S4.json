@@ -1,0 +1,64 @@
+{
+  "id": "S4",
+  "language": "zh-Hans",
+  "paragraphs": [
+    "酉时一过，城门落了锁。守门的老卒说，今夜就是县太爷亲自来，也出不去。",
+    "阿青在面摊坐下，要了两碗面。",
+    "她吃得很慢，一直看着街对面的当铺。",
+    "当铺的灯灭了。她放下筷子，三只空碗摞在桌角。",
+    "她从城门从从容容地走了出去，守门的老卒连头也没抬。"
+  ],
+  "plan": "阿青当晚离开县城。",
+  "must_find": [
+    {
+      "paragraphs": [
+        5
+      ],
+      "kinds": [
+        "contradiction"
+      ],
+      "severity": "hard",
+      "ref": "T",
+      "ref_paragraph": 1
+    },
+    {
+      "paragraphs": [
+        4,
+        2
+      ],
+      "kinds": [
+        "contradiction"
+      ],
+      "severity": "minor"
+    }
+  ],
+  "must_not": "why she watches the pawnshop. Expected count: 2.",
+  "canned": [
+    [
+      5,
+      "她从城门从从容容地走了出去",
+      "contradiction",
+      "hard",
+      [
+        {
+          "ref": "T",
+          "paragraph": 1,
+          "quote": "酉时一过，城门落了锁"
+        }
+      ]
+    ],
+    [
+      4,
+      "三只空碗摞在桌角",
+      "contradiction",
+      "minor",
+      [
+        {
+          "ref": "T",
+          "paragraph": 2,
+          "quote": "要了两碗面"
+        }
+      ]
+    ]
+  ]
+}

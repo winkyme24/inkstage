@@ -30,6 +30,7 @@ from app.services.assist.runs import complete, erase, project_runs, run_items
 from app.services.entity_data import invalid_field
 from app.services.output_layouts import OutputLayouts
 from app.services.projects import ProjectChildRepository
+from app.services.review.storage import erase_version_findings
 from app.services.scene_adaptations import SceneAdaptations
 from app.services.scene_data import (
     VERSION_FORMATS,
@@ -741,6 +742,10 @@ class SceneVersions:
         return await self._versions(scene_id).update(version_id, note=note)
 
     async def _wipe(self, scene_id: UUID, version_id: UUID) -> None:
+        if self.format == "prose":
+            await erase_version_findings(
+                self.store.session, self.store.project, version_id
+            )
         await self._versions(scene_id).update(
             version_id,
             content={},

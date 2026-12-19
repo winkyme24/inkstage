@@ -1,0 +1,42 @@
+{
+  "id": "S1",
+  "language": "zh-Hans",
+  "paragraphs": [
+    "库房里只点着一盏油灯。沈砚把短刀咬在嘴里，用右手去够最里面那只木箱。",
+    "箱子比他想的沉。锁头上还挂着半截封条。",
+    "外面传来巡夜人的梆子声，一下，又一下。",
+    "沈砚双手抱起木箱，一步步走下台阶。"
+  ],
+  "plan": "沈砚夜里把账箱搬出库房。",
+  "card": [
+    "沈砚",
+    "左臂三年前齐肩而断。惯用右手使短刀。"
+  ],
+  "must_find": [
+    {
+      "paragraphs": [
+        4
+      ],
+      "kinds": [
+        "contradiction"
+      ],
+      "severity": "hard",
+      "ref": "C1"
+    }
+  ],
+  "must_not": "anything else. Expected count: 1.",
+  "canned": [
+    [
+      4,
+      "沈砚双手抱起木箱",
+      "contradiction",
+      "hard",
+      [
+        {
+          "ref": "C1",
+          "quote": "左臂三年前齐肩而断"
+        }
+      ]
+    ]
+  ]
+}

@@ -32,6 +32,8 @@ from app.db.models import (
     OutputLayout,
     Project,
     ProjectRule,
+    ReviewFinding,
+    ReviewRun,
     Scene,
     SceneAdaptation,
     SceneCast,
@@ -229,6 +231,7 @@ def assert_route_coverage(app: FastAPI) -> None:
         METERING_ROUTES
         | ASSIST_ROUTES
         | SCENE_ROUTES
+        | REVIEW_ROUTES
         | MANUSCRIPT_ROUTES
         | OUTPUT_ROUTES
         | {
@@ -283,6 +286,24 @@ async def test_route_completeness_detects_unregistered_route(
 # These tables store account, authentication and platform audit infrastructure.
 # They have no creative-content owner and are deliberately excluded from isolation.
 INFRASTRUCTURE_TABLES = frozenset({"users", "sessions", "audit_log"})
+REVIEW_MODELS = {ReviewRun, ReviewFinding}
+PROJECT_REVIEWS = "/api/projects/{project_id}/reviews"
+SCENE_REVIEWS = "/api/projects/{project_id}/scenes/{scene_id}/reviews"
+RUN = PROJECT_REVIEWS + "/{run_id}"
+REVIEW_ROUTES = {
+    ("GET", PROJECT_REVIEWS),
+    ("GET", SCENE_REVIEWS),
+    ("POST", SCENE_REVIEWS),
+    ("POST", SCENE_REVIEWS + "/preview"),
+    ("GET", RUN),
+    ("POST", RUN + "/stop"),
+    ("DELETE", RUN),
+    ("PATCH", RUN + "/findings/{finding_id}"),
+    ("GET", RUN + "/export"),
+    ("POST", RUN + "/export/ticket"),
+}
+
+
 SCENE_STORE_REGISTRY = {
     ManuscriptReceipt,
     Scene,
@@ -309,6 +330,7 @@ def test_isolation_registry_covers_all_owned_models() -> None:
         | set(HISTORY_REGISTRY)
         | ASSIST_REGISTRY
         | SCENE_STORE_REGISTRY
+        | REVIEW_MODELS
         | {
             ModelCallPending
         }  # Internal queue exercised by the metering isolation tests.

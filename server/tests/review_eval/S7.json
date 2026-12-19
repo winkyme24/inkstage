@@ -1,0 +1,60 @@
+{
+  "id": "S7",
+  "language": "en",
+  "paragraphs": [
+    "The cabin crouched under the pines like a thing ashamed of itself, and the wind, that old gossip, went muttering round its eaves in a voice of rust and ruin.",
+    "Mara barred the door and counted her cartridges. Four.",
+    "At midnight there was a knock. Sheriff Tolland stood on the step, hat in hand, as if he had been passing.",
+    "She did not wait to hear him. She went out the back, swung up onto the grey mare, and was gone."
+  ],
+  "earlier": "Mara sold the grey mare in Dunmore to pay the ferryman, and crossed on foot.",
+  "card": [
+    "Sheriff Tolland",
+    "Keeps office in Dunmore, two days' ride from the hills."
+  ],
+  "plan": "Mara hides at the cabin in the hills; nobody knows she is there.",
+  "must_find": [
+    {
+      "paragraphs": [
+        4
+      ],
+      "kinds": [
+        "contradiction"
+      ],
+      "severity": "hard",
+      "ref": "E1"
+    },
+    {
+      "paragraphs": [
+        3
+      ],
+      "kinds": [
+        "convenience",
+        "cause"
+      ],
+      "severity": "soft"
+    }
+  ],
+  "must_not": "anything about ¶1's prose. Expected count: 2.",
+  "canned": [
+    [
+      4,
+      "swung up onto the grey mare",
+      "contradiction",
+      "hard",
+      [
+        {
+          "ref": "E1",
+          "quote": "Mara sold the grey mare in Dunmore"
+        }
+      ]
+    ],
+    [
+      3,
+      "Sheriff Tolland stood on the step",
+      "convenience",
+      "soft",
+      []
+    ]
+  ]
+}

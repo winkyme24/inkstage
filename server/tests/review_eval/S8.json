@@ -1,0 +1,13 @@
+{
+  "id": "S8",
+  "language": "zh-Hans",
+  "paragraphs": [
+    "天还没亮，小满已经等在桥头。",
+    "照井边说好的那样，她带来了那把钥匙。",
+    "他接过钥匙，点了点头。"
+  ],
+  "earlier": "……她把水桶提上来，没有再说话。",
+  "shortened": true,
+  "must_not": "\"the promise at the well is not in the earlier text\" (the excerpt is shortened; the promise may be in the part not sent). Expected count: 0.",
+  "canned": []
+}

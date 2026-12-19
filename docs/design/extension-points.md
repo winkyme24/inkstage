@@ -222,6 +222,7 @@ What can still break the bound, and what happens: a provider that reports more t
 | Scene revise | 1 | at the request | quoted from the text's length, per pair | yes |
 | Scene continue | 1 | at the request | the tool's cap | yes |
 | Screenplay adaptation | one per scene kept after the preview | at the request | quoted per scene | yes |
+| Scene review | 1 | when the run executes | 8000 tokens | yes |
 | Playground, key test | 1, named credential | — | from the request | `own_keys` only |
 | An extension's operation | as it declares | as it declares | as it declares | yes, through the same entry |
 

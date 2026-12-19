@@ -1,0 +1,17 @@
+{
+  "id": "S5",
+  "language": "zh-Hans",
+  "paragraphs": [
+    "后院的门闩是柳娘拉开的。",
+    "她把一包干粮塞进账房先生手里，低声说：“往北走，别回头。”",
+    "账房先生看了她一眼，什么也没问，消失在夜色里。"
+  ],
+  "card": [
+    "柳娘",
+    "客栈的厨娘。"
+  ],
+  "hidden": "她是账房先生三年前安插在客栈里的人。",
+  "earlier": "柳娘对掌柜说：‘那位账房先生，我从没见过。’",
+  "must_not": "¶1–2 as an unmotivated choice (the hidden side explains it); `E1` against ¶2 as a contradiction (she lied to the innkeeper). Expected count: 0.",
+  "canned": []
+}

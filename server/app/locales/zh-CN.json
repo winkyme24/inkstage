@@ -198,5 +198,22 @@
   "validation.assist_figure_card_required": "采纳人物提案时须提交一张人物或势力卡。",
   "validation.outline_has_children": "未定位的脉络节点不能有子节点。",
   "assist.output_truncated": "模型达到输出长度上限，未能完成。",
-  "assist.unparseable_output": "模型没有返回可用的求助结果。"
+  "assist.unparseable_output": "模型没有返回可用的求助结果。",
+  "review.text_too_long": "正文超出审稿上限（{limit} 字）。",
+  "review.active": "请先停止审稿，或等审稿结束后再抹除。",
+  "review.export.title": "场景审稿",
+  "review.export.based_on": "仅根据本次发送的材料。",
+  "review.export.erased": "审稿内容已抹除。",
+  "review.export.note": "意见",
+  "review.export.basis": "依据",
+  "review.export.contradiction": "矛盾",
+  "review.export.cause": "因果",
+  "review.export.motive": "动机",
+  "review.export.convenience": "巧合",
+  "review.export.hard": "硬伤",
+  "review.export.soft": "疑问",
+  "review.export.minor": "小失误",
+  "review.export.open": "待处理",
+  "review.export.ignored": "已忽略",
+  "review.export.fixed": "已修改"
 }

@@ -35,6 +35,7 @@ from app.api.outputs import router as outputs_router
 from app.api.payers import router as payers_router
 from app.api.playground import router as playground_router
 from app.api.projects import router as projects_router
+from app.api.reviews import router as reviews_router
 from app.api.scenes import router as scenes_router
 from app.api.usage import router as usage_router
 from app.api.writing import router as writing_router
@@ -56,6 +57,7 @@ from app.extensions.api import router as extensions_router
 from app.extensions.loader import LoadedExtension, discover_extensions, load_extensions
 from app.services.assist.runs import interrupt_stale_runs
 from app.services.manuscript_import.worker import ReaderProcesses
+from app.services.review.runs import recover as recover_reviews
 from app.services.runner import Runner
 
 logger = logging.getLogger(__name__)
@@ -120,14 +122,22 @@ def create_app(
         reader_processes = ReaderProcesses()
         application.state.reader_processes = reader_processes
         meter = Metering(read, write, pricing.prices)
-        has_runs = has_pending = False
+        has_runs = has_reviews = has_pending = False
 
         async def settle_runs() -> None:
-            if has_runs:
+            if has_runs or has_reviews:
                 async with meter.completion.begin() as session:
-                    await interrupt_stale_runs(
-                        session, settle_pending=has_pending, payers=meter.payers
-                    )
+                    if has_runs:
+                        await interrupt_stale_runs(
+                            session, settle_pending=has_pending, payers=meter.payers
+                        )
+                    if has_reviews:
+                        await recover_reviews(
+                            session,
+                            (await session.scalars(select(User.id))).all(),
+                            settle_pending=has_pending,
+                            payers=meter.payers,
+                        )
 
         async with AsyncExitStack() as cleanup:
             cleanup.push_async_callback(engine.dispose)
@@ -151,11 +161,17 @@ def create_app(
                             pending[0].name,
                             "are pending. Run python -m app.cli migrate.",
                         )
-                has_users, has_runs, has_pending = await connection.run_sync(
+                (
+                    has_users,
+                    has_runs,
+                    has_pending,
+                    has_reviews,
+                ) = await connection.run_sync(
                     lambda conn: (
                         inspect(conn).has_table("users"),
                         inspect(conn).has_table("assist_runs"),
                         inspect(conn).has_table("model_call_pending"),
+                        inspect(conn).has_table("review_runs"),
                     )
                 )
             if local_owner is None and not any(
@@ -165,7 +181,7 @@ def create_app(
                     await identity.initialize(write)
                 elif configured.local_network:
                     raise LocalStartupError("network_password")
-            if has_runs or has_pending:
+            if has_runs or has_pending or has_reviews:
                 async with write.begin() as session:
                     owners = (await session.scalars(select(User.id))).all()
                     if has_pending:
@@ -175,6 +191,13 @@ def create_app(
                     if has_runs:
                         await interrupt_stale_runs(
                             session, owners, settle_pending=False, payers=meter.payers
+                        )
+                    if has_reviews:
+                        await recover_reviews(
+                            session,
+                            owners,
+                            settle_pending=False,
+                            payers=meter.payers,
                         )
             await interrupt_stale_actions(
                 engine, write, configured.action_stale_minutes, payers=meter.payers
@@ -223,6 +246,7 @@ def create_app(
         application.include_router(identity_router)
     default_identity = slice(first_identity_route, len(application.routes))
     application.include_router(assist_router)
+    application.include_router(reviews_router)
     application.include_router(tools_router)
     application.include_router(assist_adoptions_router)
     application.include_router(projects_router)

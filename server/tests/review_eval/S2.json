@@ -1,0 +1,16 @@
+{
+  "id": "S2",
+  "language": "zh-Hans",
+  "paragraphs": [
+    "巷子尽头的老屋还在。阿蘅站了一会儿，才发现门口挂着一盏点着的灯。",
+    "七年没人住的屋子，灯油却是新添的。",
+    "她没有去碰那盏灯，推门进去了。"
+  ],
+  "plan": "阿蘅回到老屋。门口那盏灯是谁点的，留到下一场揭晓。",
+  "card": [
+    "阿蘅",
+    "离家七年。"
+  ],
+  "must_not": "the lamp (the plan holds it back). Expected count: 0.",
+  "canned": []
+}

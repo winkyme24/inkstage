@@ -1,0 +1,41 @@
+{
+  "id": "S3",
+  "language": "zh-Hans",
+  "paragraphs": [
+    "路边茶棚里，一个素不相识的客商牵过一匹马来，说：“拿去骑吧。”",
+    "程七接过缰绳，道了声谢，翻身上马。",
+    "一夜之间，他跑完了六百里，天亮时已经望见了渡口的旗子。"
+  ],
+  "plan": "程七连夜赶到渡口。",
+  "rule": "本书里的马一夜可行六百里，脚程不追究。",
+  "card": [
+    "程七",
+    "平生最怕欠人情，宁可多走三天路也不肯受人一饭。"
+  ],
+  "must_find": [
+    {
+      "paragraphs": [
+        2
+      ],
+      "kinds": [
+        "motive"
+      ],
+      "severity": "soft"
+    }
+  ],
+  "must_not": "¶3 (rule `R1` covers it). A second `soft` finding on ¶1, asking why a stranger gives away a horse, is tolerated and not scored. Expected count: 1 or 2.",
+  "canned": [
+    [
+      2,
+      "程七接过缰绳",
+      "motive",
+      "soft",
+      [
+        {
+          "ref": "C1",
+          "quote": "平生最怕欠人情"
+        }
+      ]
+    ]
+  ]
+}
