@@ -527,7 +527,7 @@ export function Scenes() {
       }
     >
       <div className={styles.main}>
-        {!reviewing && sceneTabs}
+        {!reviewing && !writing && sceneTabs}
         <GroupingNotice
           projectId={project.id}
           changes={grouping}
@@ -737,6 +737,7 @@ export function Scenes() {
             onSceneSaved={update}
             comparing={comparing}
             readingOrder={scenes}
+            sceneTabs={sceneTabs}
             onReview={(version) => {
               const id = detail.data.id;
               actionFocus.request(() =>

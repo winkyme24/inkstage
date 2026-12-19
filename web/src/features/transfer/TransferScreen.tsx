@@ -263,8 +263,8 @@ function TransferContent({
               : t("transfer:exclusions")}
           </Notice>
           {storesProjectData && <p>{t("transfer:extensionExport")}</p>}
-          <p>{t("review:transferNotice")}</p>
         </div>
+        <p>{t("review:transferNotice")}</p>
         {!options ? (
           <div className={styles.download}>
             <p id={selectionHint}>

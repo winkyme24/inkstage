@@ -180,6 +180,9 @@
   --scene-reading-button-border: #97878e;
   --scene-reading-target: 36px;
   --scene-reading-gap: 10px;
+  --scene-review-filter-height: 28px;
+  --scene-review-paragraph-number: 0.68em;
+  --scene-review-badge-text: 0.75em;
   --scene-reading-top: 5px;
   --scene-compare-reading-reserve: 25rem;
   --scene-compare-header-max: 13rem;

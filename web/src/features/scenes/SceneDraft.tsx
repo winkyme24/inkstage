@@ -71,6 +71,7 @@ type Props = {
   readingOrder?: SceneSummary[];
   onCompareScene?: (id: string) => void;
   onReview?: (version: string) => void;
+  sceneTabs?: ReactNode;
   draftFrom?: string;
   onDraftSourceOpened?: () => void;
 };
@@ -170,6 +171,7 @@ function DraftEditor({
   readingOrder,
   onCompareScene,
   onReview,
+  sceneTabs,
   draftFrom,
   onDraftSourceOpened,
 }: Props & { record: ProseDraft; backgroundNotice: ReactNode }) {
@@ -645,6 +647,7 @@ function DraftEditor({
             {format === "screenplay" ? t("script:compareHeading") : scene.title}
           </h1>
         )}
+        {sceneTabs}
         {scene.chosen_version_id && (
           <ChosenMark>
             {chosenNumber

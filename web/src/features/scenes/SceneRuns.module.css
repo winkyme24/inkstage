@@ -438,9 +438,9 @@
   inline-size: 1em;
   block-size: 1em;
   margin-inline-end: 0.5em;
-  border: 2px solid currentColor;
+  border: var(--border-emphasis) solid currentColor;
   border-inline-end-color: transparent;
-  border-radius: 50%;
+  border-radius: var(--radius-round-marker);
   vertical-align: -0.1em;
 }
 
@@ -448,6 +448,6 @@
   content: "";
   position: absolute;
   inset: 20% 24% 42% 43%;
-  border-inline-start: 1px solid currentColor;
-  border-block-end: 1px solid currentColor;
+  border-inline-start: var(--border-width) solid currentColor;
+  border-block-end: var(--border-width) solid currentColor;
 }

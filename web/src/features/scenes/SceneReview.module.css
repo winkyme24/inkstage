@@ -84,7 +84,7 @@
 .versionPicker select {
   min-inline-size: min(22rem, 100%);
   max-inline-size: 100%;
-  min-block-size: 36px;
+  min-block-size: var(--scene-reading-target);
 }
 
 .versionPicker select,
@@ -155,7 +155,7 @@
 
 .paper {
   background: var(--color-edit-surface);
-  border-block-start: 3px solid var(--color-edit-marker);
+  border-block-start: var(--scene-tab-border) solid var(--color-edit-marker);
 }
 
 .paper header {
@@ -187,7 +187,7 @@
 
 .paragraphNumber {
   color: var(--color-text-muted);
-  font-size: 0.68em;
+  font-size: var(--scene-review-paragraph-number);
   line-height: 3.4;
   text-align: end;
 }
@@ -206,7 +206,7 @@
 
 .filters select,
 .filters button {
-  min-block-size: 28px;
+  min-block-size: var(--scene-review-filter-height);
 }
 
 .filters input {
@@ -228,14 +228,14 @@
 
 .finding {
   border: var(--border-width) solid var(--color-border);
-  border-inline-start: 3px solid var(--color-edit-marker);
+  border-inline-start: var(--scene-tab-border) solid var(--color-edit-marker);
   border-radius: var(--radius-option);
   margin-block-start: var(--space-2);
   padding: var(--space-2);
 }
 
 .finding[data-state="fixed"] {
-  border-inline-start: 3px dashed var(--color-success-text);
+  border-inline-start: var(--scene-tab-border) dashed var(--color-success-text);
 }
 
 .finding blockquote,
@@ -245,24 +245,24 @@
 }
 
 .finding blockquote {
-  border-inline-start: 2px solid var(--color-edit-marker);
+  border-inline-start: var(--border-emphasis) solid var(--color-edit-marker);
   font-family: var(--font-story);
 }
 
 .mark {
   background: var(--color-range-end);
   color: inherit;
-  border-block-end: 2px solid var(--color-edit-marker);
+  border-block-end: var(--border-emphasis) solid var(--color-edit-marker);
 }
 
 .mark[data-state="fixed"] {
   background: var(--color-success-surface);
-  border-block-end: 2px dashed var(--color-success-text);
+  border-block-end: var(--border-emphasis) dashed var(--color-success-text);
 }
 
 .mark[data-selected] {
   background: var(--color-option-selected);
-  box-shadow: 0 0 0 2px var(--color-header-divider);
+  box-shadow: 0 0 0 var(--border-emphasis) var(--color-header-divider);
   border-block-end-color: var(--color-header-divider);
 }
 
@@ -289,7 +289,7 @@
   background: var(--color-header);
   color: var(--color-on-action);
   font-family: var(--font-body);
-  font-size: 0.75em;
+  font-size: var(--scene-review-badge-text);
   line-height: 1.4;
   vertical-align: 0.12em;
 }
