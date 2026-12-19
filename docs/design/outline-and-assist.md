@@ -425,7 +425,9 @@ Steps 5, 6 and 7 are independent of one another. Step 2 can run alongside step 3
 | 7 | the router's `avoid` | `review_logic`, `review_period`, reconcile, `verify_idea` |
 | 8 | `TextRequest.web_search`, the `search` usage unit, `citations` (section 12, "Model layer") | the tool `verify_online` |
 
-For the extension column, D6, D7, section 12 and the prompt outlines of section 13 remain as the record of what was decided on 2026-12-06; their working design is kept with the extension. `stress_test` is merged and stays core, with the single review it has today. Decision 5 of section 17 (online verification on the author's own key) is carried by the extension's design, not by this repository.
+**State on 2026-12-19** (owner's decision that every feature one writer can use is core; `extension-points.md` section 1.1): the right-hand column is core as well. The reviewers are built first for a scene's text (tasks 110 and 111); the pasted-passage tools of step 7 and `verify_online` are designed with them.
+
+For that column, D6, D7, section 12 and the prompt outlines of section 13 remain as the record of what was decided on 2026-12-06; the working wording is written into each task file. `stress_test` is merged and stays core, with the single review it has today. Decision 5 of section 17 (online verification on the author's own key) is carried by the extension's design, not by this repository.
 
 Everything here is reachable only through the API until the frontend shell exists. The outline is the screen the frontend should be built around.
 

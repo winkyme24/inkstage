@@ -97,5 +97,7 @@
 | Core services for an extension identity | [Task 105](105-identity-services.md). |
 | Remove roles and account management | [Task 108](108-remove-roles.md). |
 | Drop extension trigger functions in test cleanup | [Task 109](109-extension-cleanup-functions.md). |
+| Review of a scene's text: the logic reviewer (backend) | [Task 110](110-review-logic.md). |
+| The review screen | [Task 111](111-web-review.md). After task 110. |
 
 Review follow-ups and postponed work are in the [backlog](backlog.md).
