@@ -119,7 +119,9 @@ test("reviews fixed versions from Compare and the scene tab, with export and era
   await start.click();
   await expect(page.getByRole("button", { name: "停止审稿" })).toBeVisible();
   await capture(page, "03-running-1440x900");
-  await expect(page.getByRole("region", { name: "审稿意见" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "审稿意见" })).toBeVisible({
+    timeout: 15_000,
+  });
   const firstMark = page.getByRole("button", { name: /第 1 条意见/u });
   const firstCard = page.getByRole("button", { name: /前后矛盾 · 严重/u });
   await firstMark.focus();

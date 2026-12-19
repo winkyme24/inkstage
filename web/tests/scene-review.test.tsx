@@ -115,6 +115,9 @@ function reviewRoute(result: ReviewRun, refusal?: { run_id?: string }) {
     char_count: Array.from(source).length,
   };
   server.use(
+    http.get(url(`/api/projects/${project.id}/settings`), () =>
+      HttpResponse.json({ rigour: { logic: "medium", setting: "medium" } }),
+    ),
     http.get(endpoint, () => HttpResponse.json([scene])),
     http.get(endpoint + "/scene", () => HttpResponse.json(scene)),
     http.get(endpoint + "/scene/versions", () => HttpResponse.json([version])),

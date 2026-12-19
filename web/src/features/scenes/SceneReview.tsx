@@ -104,6 +104,7 @@ export function SceneReview({
   const [revision, setRevision] = useState(0);
   const [rule, setRule] = useState<string>();
   const [revising, setRevising] = useState<Finding>();
+  const handled = useRef<string>(undefined);
   const writingScope = useMemo(
     () => scopeFor(account.id, project.id, proseResource, scene.id),
     [account.id, project.id, scene.id],
@@ -122,7 +123,9 @@ export function SceneReview({
     getNextPageParam: (page) => page.next_offset ?? undefined,
   });
   const rows = history.data?.pages.flatMap(({ items }) => items) ?? [];
-  const activeRow = rows.find(isActiveRun);
+  const activeRow = rows.find(
+    (row) => row.id !== handled.current && isActiveRun(row),
+  );
   const selectedRun = search.get("run");
   const runId = selectedRun || activeRow?.id || "";
   const runKey = [...listKey, "run", runId];
@@ -135,7 +138,6 @@ export function SceneReview({
   const active = isActiveRun(run);
   const terminal = run && !active ? run.id : undefined;
   const resultHasText = run?.outcome === "clean" || run?.outcome === "findings";
-  const handled = useRef<string>(undefined);
   const runVersionId = run?.version_id ?? "";
   const versions = useQuery({
     queryKey: versionKey,
@@ -155,7 +157,6 @@ export function SceneReview({
   const projectSettings = useQuery({
     queryKey: keys.projectData(project.id, "project", "settings"),
     queryFn: ({ signal }) => loadSettings(api, project.id, signal),
-    enabled: run?.outcome === "findings",
   });
 
   useEffect(
@@ -703,16 +704,14 @@ export function SceneReview({
                   message={reviewedText.error.message}
                   retry={() => void reviewedText.refetch()}
                 />
+              ) : run.outcome === "findings" && projectSettings.error ? (
+                <ErrorState
+                  message={projectSettings.error.message}
+                  retry={() => void projectSettings.refetch()}
+                />
               ) : !reviewedText.data ||
-                (projectSettings.isPending && run.outcome === "findings") ? (
-                projectSettings.error ? (
-                  <ErrorState
-                    message={projectSettings.error.message}
-                    retry={() => void projectSettings.refetch()}
-                  />
-                ) : (
-                  <LoadingState />
-                )
+                (run.outcome === "findings" && !projectSettings.data) ? (
+                <LoadingState />
               ) : (
                 <ReviewResult
                   key={run.id}
