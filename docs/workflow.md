@@ -5,6 +5,8 @@
 > 2026-12-13 所有者决定：团队协作现在不做；大纲求助的第 6–8 步推迟，先做一个最小的写作工作台并用真实作品试用；剧情分叉暂时用"导出再导入成新项目"；本阶段在"文字变成画面"之前停下，分镜、图像、声音、视频都不开工。协调者据此把本阶段的工作范围定为：做到成品文字，也就是小说和剧本。
 >
 > 2026-12-14 所有者决定：这个仓库是墨台的**个人版**（一个人、自己的电脑、自己的密钥，不需要注册和权限）；官方网页版在私有仓库里做，跑同一套核心，另加不放进个人版的功能。个人版有什么、怎么改，见 `design/personal-edition.md`；扩展怎么接到核心上，见 `design/extension-points.md`。扩展的设计、任务和代码都在私有仓库，不写进这里。
+>
+> 2026-12-19 所有者决定“不锁功能”：一位作者自己用得上的功能（AI 审稿、自动查漏洞、AI 剧组、文风学习、翻译、进阶剧本、分镜及各种媒体）全部做进这个仓库，用作者自己的密钥。扩展只剩多人账号与团队、管理员与合规、网页版的计费运营和机构授权。
 
 Inkstage is built by one human owner and several AI roles. This file says which role does what, so that each session can start from the repository alone, without earlier conversations.
 
@@ -67,12 +69,13 @@ Applied to the work that is planned today:
 | Clearing the boundary: identity interface, opening without sign-in, removing roles and account management, the page about the web edition, one migration baseline (`personal-edition.md` section 8, tasks P1–P5) | `personal-edition.md` | **yes** for P1, P2, P3 and P5; no for P4 |
 | *Not here* — admin console API, API tokens, accounts for several people: they belong to the web edition | — | — |
 | *Postponed (owner, 2026-12-13)* — design step 6: `guide` | prompt and the genre decision lists | no |
-| *Postponed* — design step 7, the core's part: router `avoid`. Cut when the first extension needs it | — | **yes** — routing |
+| *Postponed* — design step 7, the core's part: router `avoid` (task A1). Cut before the second reviewer | — | **yes** — routing |
 | *Postponed* — design step 8, the core's part: `web_search` on a request, the `search` usage unit, citations | — | **yes** — model layer, new usage unit |
-| *Not here* — the tools of steps 7 and 8, the AI crew and review panel, and every other extension (`extension-points.md` section 1.1) | designs in the private repository | by that repository's own rules |
+| Review of a scene's text: the logic reviewer (task 110), then its screen (task 111); later the setting reviewer, the second reviewer and the director | the task files; prompts by the architect | **yes** for 110 (new owned tables, first reviewer); no for 111 |
+| *Planned (owner, 2026-12-19: core)* — the tools of steps 7 and 8, the AI crew, automatic checking, learning style, translation, advanced screenplay work (`extension-points.md` section 1.1) | one design each, first | **yes** — each task that adds a table or a model-layer change |
 | *Later* — extension points: `Payer`, with the hosted service | `extension-points.md` section 3, re-checked against the router | **yes** — model layer |
 | *Not built now (owner, 2026-12-13)* — organisations and team work | a design in this repository first (`extension-points.md` section 6) | **yes** |
-| *Not here* — storyboard, image, audio, video are extensions; the model-layer capabilities they need are core and are cut with the first module | — | **yes** for the model layer |
+| *Planned, after this phase (owner, 2026-12-19: core)* — storyboard, image, comic, audio, video, with the model-layer capabilities they need | one design each, first | **yes** for the model layer |
 
 **When the second level ends.** Final review is for building the foundations. When every row marked **yes** above that belongs to this phase is merged and every module has an approved design in `docs/design/`, the owner removes the architect column from this rule. After that the architect is brought in for new designs, changes to `AGENTS.md`, and escalations.
 
@@ -124,6 +127,6 @@ The owner's goal for this phase is to stop before text becomes pictures. From th
 
 Alongside 3 and 4, needing no code: the owner runs the extraction experiment (`story-layer.md` section 8) on real scenes.
 
-After the phase, the owner's order of 2026-12-14: clear the boundary, then move code, then build new things. In this repository that is: extension points step 1 (tasks E1–E3); then tasks P1–P5 of `personal-edition.md` section 8, which give the personal edition one owner and no sign-in and take roles and account management out; then what the web edition needs from the core (`Payer`, the router's `avoid`). New work for the personal edition, in an order set by the owner and the architect from what the trials show: the story ledger kept by hand, and `guide`. Organisations wait for a design in this repository.
+After the phase, the owner's order of 2026-12-14: clear the boundary, then move code, then build new things. In this repository that is: extension points step 1 (tasks E1–E3); then tasks P1–P5 of `personal-edition.md` section 8, which give the personal edition one owner and no sign-in and take roles and account management out; then what the web edition needs from the core (`Payer`). New work for the personal edition, in an order set by the owner and the architect from what the trials show: first the review of a scene's text (tasks 110 and 111, owner's decision of 2026-12-19), then the story ledger kept by hand, `guide`, and the other features of `personal-edition.md` section 1.1. Organisations wait for a design in this repository.
 
 An alternative plot line is handled, for now, by exporting the project and importing it as a new one.

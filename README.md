@@ -38,7 +38,7 @@ Inkstage is built against exactly these.
 | --- | --- | --- |
 | Stuck halfway | Point at a place in the outline and ask: how do I get from here to there, how do I make this turn believable, what does this emotion look like as an event, who is missing from the cast. You get several ways through, **each saying why it would hold**. Edit one before adopting it, and undo it if you change your mind | ✅ available |
 | Holes found too late | **Stress test**: reads a stretch of your outline as a sceptical reader and reports a link nobody will believe, a missing cause, a thread never closed, a climax not earned | ✅ available |
-| | **AI review**: several AI reviewers read a scene for logic, motive and convenient coincidence; every point quotes your text and gives its basis | 🚧 in development (web edition) |
+| | **AI review**: several AI reviewers read a scene for logic, motive and convenient coincidence; every point quotes your text and gives its basis | 🚧 in development |
 | | **Story ledger**: who knows what and since when, what was promised to the reader, what a change to an earlier chapter affects | 🗓 planned |
 | The AI forgets your story | Characters, places, factions, items and lore are cards; rules are written once and stay in force. Every model run automatically takes along the outline, cards, earlier text and style samples that scene needs | ✅ available |
 | Invisible costs | **See the bill before you pay it**: before each run you see what will be sent, what was cut to fit, and the estimated cost. Each scene has a budget, and a hard ceiling stops a run from spending more than it may. When a provider reports no usage, the cost reads "unknown", never zero | ✅ available |
@@ -58,7 +58,7 @@ Any genre: wuxia, xianxia, fantasy, science fiction, mystery, historical drama, 
 
 ## Where Inkstage is going
 
-This is the full design. Features marked "web edition" are planned for the official web edition and are not built in this repository.
+This is the full design. Everything in it that one writer can use is built in this repository, to be used with your own model key. What is not marked ✅ is not available yet.
 
 ### One scene, one crew 🗓
 
@@ -88,7 +88,7 @@ flowchart LR
     R -. "advice, never orders" .-> S
 ```
 
-Each character is played by an AI actor that sees only what that character knows. You get several takes, the likely course plus a surprise or two; the reviewers comment, and you decide: pick one, combine several, rerun with a note, or overrule the AI. **Logic serves the drama, not the other way round.** (AI crew: web edition, planned)
+Each character is played by an AI actor that sees only what that character knows. You get several takes, the likely course plus a surprise or two; the reviewers comment, and you decide: pick one, combine several, rerun with a note, or overrule the AI. **Logic serves the drama, not the other way round.** (AI crew: planned)
 
 ### Every character knows only what they know 🗓
 
@@ -102,7 +102,7 @@ Each character has their own picture of the world, including the lies they belie
 | **Lies** | The deceived act as if they knew the truth; a liar's story shifts |
 | **Twists** | A character's early behaviour does not survive a reread once their identity is known |
 
-You keep the ledger in the personal edition; checking the text against it automatically is a web-edition feature.
+You keep the ledger yourself; checking the text against it automatically comes after the ledger. Both are planned.
 
 ### Write out of order 🗓
 
@@ -110,11 +110,11 @@ Write the climax first if you like. Inkstage records what that scene takes for g
 
 ### Different AIs check each other 🚧
 
-Writing and reviewing are never the same call, and key reviews can come from a different vendor's model. When they disagree, you see both arguments side by side. Ideas are never filtered by an AI, because their edges are where originality lives. (Web edition, in development)
+Writing and reviewing are never the same call, and key reviews can come from a different vendor's model. When they disagree, you see both arguments side by side. Ideas are never filtered by an AI, because their edges are where originality lives. (In development)
 
 ### It learns your voice 🗓
 
-Paste your own writing or passages you admire. Inkstage learns rhythm, sentence shape and word choice without copying, and keeps learning from every edit you make. The style and preference notes it keeps are yours to read and change. (Web edition, planned)
+Paste your own writing or passages you admire. Inkstage learns rhythm, sentence shape and word choice without copying, and keeps learning from every edit you make. The style and preference notes it keeps are yours to read and change. (Planned)
 
 ### One story, many forms
 
@@ -132,7 +132,7 @@ flowchart LR
     Story --> Trans["Translation"]
 ```
 
-The story is kept apart from the forms it takes. Today it becomes a novel and a scene-by-scene screenplay; whole-script adaptation, storyboard, images, comics, audio, video and translation are planned for the web edition. Character cards will hold a **look** and a **voice**, so the same character stays the same in every frame and every line.
+The story is kept apart from the forms it takes. Today it becomes a novel and a scene-by-scene screenplay; whole-script adaptation, storyboard, images, comics, audio, video and translation are planned. Character cards will hold a **look** and a **voice**, so the same character stays the same in every frame and every line.
 
 ## Progress
 
@@ -142,10 +142,10 @@ The story is kept apart from the forms it takes. Today it becomes a novel and a 
 | 2 · Writing | Scene planning, working drafts, versions, AI approaches / drafts / revisions / continuations, style samples, cost estimates and ceilings | ✅ done |
 | 3 · Help when stuck | Ways through, stress test, adopt and undo | ✅ done |
 | 4 · Book and screenplay | Manuscript import, book export (Word, EPUB and more), scene-by-scene screenplay | ✅ done |
-| 5 · Finding holes | Story ledger, a guide for starting from nothing (personal edition); AI review, automatic checks (web edition) | 🚧 in progress |
-| 6 · Official web edition | Nothing to install, no keys to manage, every writing feature of the personal edition | 🚧 in progress |
-| 7 · AI crew and voice | Actors, director, learning style and preferences (web edition) | 🗓 planned |
-| 8 · Media | Storyboard, images, comics, audio, video, translation (web edition) | 🗓 planned |
+| 5 · Finding holes | AI review, story ledger, automatic checks against it, a guide for starting from nothing | 🚧 in progress |
+| 6 · Official web edition | The same writing features with nothing to install and no keys to manage; accounts for teams | 🚧 in progress |
+| 7 · AI crew and voice | Actors, director, learning style and preferences | 🗓 planned |
+| 8 · Media | Whole-script adaptation, storyboard, images, comics, audio, video, translation | 🗓 planned |
 | — · Deployment | One-command Docker start (personal edition) | 🗓 planned |
 
 Plans, not promises; when something is done, this page changes with it.
@@ -156,9 +156,9 @@ With a remote model, the text a tool needs is sent to the provider you chose. De
 
 ## The personal edition and the web edition
 
-**This repository is the personal edition**: one writer, your own computer, your own model key. It is released under the AGPL, and nothing in its code is locked behind a payment.
+**This repository is the personal edition**: one writer, your own computer, your own model key. It is released under the AGPL, and nothing in its code is locked behind a payment. **Every feature one writer can use is built here**, for use with your own model key: what this page marks as available today, and what it marks as in development or planned once each is finished.
 
-**An official web edition is in development**, for writers who would rather not install anything or manage a model key. It contains every writing feature of the personal edition and adds accounts and teams, AI review, automatic checking, the AI crew, learning your style, translation, advanced screenplay work, and storyboard, images, comics, audio and video. Those additions are built outside this repository and are not open source; they are also planned under a commercial licence for organisations that want to run them on their own server. A project file moves between the two editions in both directions.
+**An official web edition is in development**, for writers who would rather not install anything or manage a model key, and for teams. Its writing features are the personal edition's. What it adds is not a writing feature: nothing to install, AI usage bought from the service as credits in place of your own key, accounts for teams with administration, and support. Those additions are built outside this repository and are not open source; a commercial licence is also planned for organisations that run Inkstage on their own server for several people. A project file moves between the two editions in both directions.
 
 The personal edition mentions the web edition on one page and nowhere else. It shows no disabled buttons and never interrupts your writing.
 

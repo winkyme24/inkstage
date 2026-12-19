@@ -4,23 +4,27 @@
 >
 > **这个仓库是墨台的"个人版"**：一个人，在自己的电脑上，用自己的模型密钥，把一本小说从想法写到成书。它要实用，也要有亮点（第 1 节的清单）。个人版只有一位主人，无需注册，双击快捷方式就能打开。
 >
-> **另有官方网页版**（专业版），在私有仓库里做，包含个人版的全部写作功能，另加不放进个人版的功能。网页版怎么收费不写在这里。
+> **所有者 2026-12-19 决定：不锁功能。**一位作者自己用得上的功能全部做进个人版，用作者自己的模型密钥：AI 审稿、按账本自动查漏洞、AI 剧组、文风与偏好学习、翻译、进阶剧本、分镜、图像、漫画、有声、视频。本文第 1.1、5、6 节已按此改写。
+>
+> **另有官方网页版**，在另一个不公开的仓库里做，写作功能与个人版相同。它多出来的是：不用安装、不用自己管密钥（模型用量向网页版购买），团队、管理员与合规，以及支持服务；另有给机构自己部署、供多人使用的商业授权。价格不写在这里。
 >
 > **这份文档定了六件事：**
 > 1. 个人版有什么（第 1 节），哪些是现在就有的，哪些是计划。
 > 2. 不用登录怎么保证安全（第 2 节）：只在本机监听；启动器每次给浏览器一个一次性口令换取会话；会话除了 cookie 还要一把只存在墨台自己页面里的钥匙，因为浏览器不按端口区分 cookie，本机别的端口上的服务也会收到它；检查请求来源（精确到端口）和主机名，防止别的网站借浏览器访问；可以自己设一个启动密码；要让别的电脑访问时必须设密码。
 > 3. 多账号怎么拿出去（第 3 节）：核心只问一个问题"现在是谁在用"。个人版的答案永远是那一位主人；网页版由私有仓库回答。按人隔离数据的底座、会话、只能追加的记录，全部留在核心，因为网页版跑的是同一套核心。
 > 4. 数据库迁移历史（第 4 节）：现在先不压缩，等界限清完、正式发布之前压成一个新基线，只压一次。
-> 5. **影视剧本（第 5 节）**：现有的"逐场改编、导出剧本"留在个人版。网页版另做进阶改编（跨场合并拆分、分集、节奏、全剧一致）和剧本之后的分镜。两边读写同一套剧本数据，项目来回搬不会丢东西。
-> 6. 个人版里可以有一页"网页版还有什么"（第 6 节），只此一页，不放灰按钮，不打断写作。
+> 5. **影视剧本（第 5 节）**：现有的"逐场改编、导出剧本"在个人版。进阶改编（跨场合并拆分、分集、节奏、全剧一致）和剧本之后的分镜也做在个人版，属于计划。
+> 6. 个人版里可以有一页介绍网页版（第 6 节），只此一页，不放灰按钮，不打断写作。
 >
 > 第 8 节把这些切成任务，按"先清界限、再搬代码、再做新功能"排序。在代码真正改完之前，README 只按现状说话。
 
 Status: **for review.** Author: architect, on the owner's decisions of 2026-12-14 (second round) and the coordinator's proposals A–I. It replaces, where they differ, `extension-points.md` as revised earlier the same day; that document is amended to point here.
 
+**Amended on 2026-12-19** by the owner's decision of that day, "no feature locks": every feature one writer can use is built in the personal edition, for use with the writer's own model keys. Sections 1.1, 5 and 6 are rewritten for it and section 8 gains its first tasks. Sections 2, 3, 4 and 7 are unchanged.
+
 ## 1. What the personal edition is
 
-One person, on their own computer, with their own model keys, taking a novel from an idea to a finished book. No account to register, nobody else's data, no permissions to manage.
+One person, on their own computer, with their own model keys, taking a story from an idea to a finished book and to the other forms it can take. No account to register, nobody else's data, no permissions to manage.
 
 ### 1.1 What it has
 
@@ -42,11 +46,26 @@ One person, on their own computer, with their own model keys, taking a novel fro
 | Language | English and Simplified Chinese interface, independent of the language you write in |
 | Screenplay | Adapt chosen prose into a screenplay, one scene at a time or up to ten per run; compare, edit and choose versions; export as Word or plain text |
 
-**Planned for the personal edition:** a story ledger kept by hand (who knows what, promises owed, foreshadowing, what a change affects); the `guide` tool for an author who starts from nothing; one-command Docker start.
+**In development for the personal edition:** review of a scene's text by AI reviewers. The logic reviewer comes first (tasks 110 and 111); the setting reviewer, an independent second reviewer and the director follow, each as its own task.
 
-**Not in the personal edition**, offered on the web edition: accounts for several people and teams; review of written text by several AI reviewers; automatic checking against the ledger; the AI crew; learning style and preferences; translation; advanced screenplay work (section 5); storyboard, images, comics, audio, video.
+**Planned for the personal edition** (owner, 2026-12-19: every feature one writer can use):
 
-★ marks what the personal edition leads with. The stress test stays here on purpose: it is the edition's sharpest tool and the natural introduction to AI review.
+| | |
+| --- | --- |
+| Story ledger | Kept by hand: who knows what, promises owed, foreshadowing, what a change affects. Then extraction that proposes entries, and automatic checking of the text against the ledger and the cards |
+| `guide` | For an author who starts from nothing |
+| The AI crew | Actors who see only what their character knows, and a director, on the scene workbench |
+| Voice | Learning style and preference notes from the author's edits; the notes are the author's to read and change |
+| Translation | Of a work |
+| Advanced screenplay work | Section 5 |
+| Media | Storyboard, images, comics, audio, video |
+| Start | One-command Docker start |
+
+All of them run on the author's own model keys through the core's model layer, and none checks a feature state, a plan or a balance (section 1.2). The order is set from use, one design at a time; nothing in this list is promised for a date.
+
+**Not in the personal edition**, because one writer on their own computer has no use for them: accounts for several people, teams, administration and compliance for a deployment with several accounts, the hosted service's own billing and operation, and licence checking for organisations. They are extensions (`extension-points.md` section 1).
+
+★ marks what the personal edition leads with.
 
 ### 1.2 What is said about it
 
@@ -177,16 +196,14 @@ Decided by the owner on 2026-12-14.
 
 **The screenplay that is merged stays in the personal edition**: adapting chosen prose scene by scene, comparing and choosing versions, exporting Word or plain text. Turning a scene into script form is a basic conversion; locked away alone it would be worth little, and it is what makes the personal edition useful to someone who writes for the screen.
 
-**The web edition builds on top of it**, in the private repository: adaptation across scenes (merging and splitting), episodes and their structure, pacing, consistency over a whole script, and what comes after the script: storyboard and video. These read and write the same data the personal edition already has (`scene_versions` and `scene_drafts` with `format = screenplay`, `scene_adaptations`, the `screenplay` layout), so a project moves between the two editions in both directions with nothing lost and with bundle format version 3 unchanged.
-
-What the web edition's screenplay work needs from the core is designed with it, not now: most likely a way for an extension to register a scene tool with the shared run engine, and a core service for writing versions, since an extension never writes core tables itself (`extension-points.md` section 7, rule 4).
+**Advanced screenplay work is built here too** (owner, 2026-12-19, replacing the placement of 2026-12-14): adaptation across scenes (merging and splitting), episodes and their structure, pacing, consistency over a whole script, and what comes after the script: storyboard and video. It is planned, not started, and gets its own design. It reads and writes the data the personal edition already has (`scene_versions` and `scene_drafts` with `format = screenplay`, `scene_adaptations`, the `screenplay` layout); whether it needs a new bundle format version is decided in that design.
 
 ## 6. One page about the web edition
 
-The personal edition may contain **one page**, working title "On the web edition", reached from the account area of the navigation: a plain list of what the web edition adds and a link to it.
+The personal edition may contain **one page**, working title "On the web edition", reached from the account area of the navigation: a plain statement of what the web edition is for and a link to it. Since 2026-12-19 that is not a list of writing features, because the two editions have the same ones: it says nothing to install, AI usage bought from the service in place of your own key, accounts for teams, and support.
 
 - It is the only place. No disabled buttons, no badges, no banners, no dialogs, nothing inside the writing screens, nothing at start.
-- Its text is part of this repository, in both languages, and names only features that exist on the web edition on the day of the release. It carries no prices.
+- Its text is part of this repository, in both languages, and names only what exists on the web edition on the day of the release. It carries no prices.
 - It makes no network request. The link opens in the browser like any other.
 
 This replaces the earlier rule that no core screen mentions an extension.
@@ -231,4 +248,12 @@ Scope: section 4. Tests: an empty database migrates to a schema equal to the mod
 After: P3.
 
 ### Then
-New things for the personal edition, in an order set from use: the story ledger kept by hand, `guide`, Docker.
+New things for the personal edition, in an order set from use.
+
+**First, the review of a scene's text** (owner, 2026-12-19):
+
+- **Task 110 — the logic reviewer, backend.** [Task file](../tasks/110-review-logic.md). It adds a core migration, so it merges **before P5**, which then folds it into the baseline. It does not wait for P4, Y3 or A1.
+- **Task 111 — the review screen.** [Task file](../tasks/111-web-review.md). After 110. It does not wait for Y3: it shows cost through the shared estimate and cost components, so Y3's change to those reaches it.
+- Later, each its own task with prompts by the architect: the setting reviewer; an independent second logic reviewer with reconciliation, which needs the router's `avoid` (A1, `extension-points.md` section 15); the director.
+
+Then, one design each: the story ledger kept by hand, `guide`, Docker, and the rest of the list in section 1.1.

@@ -99,15 +99,16 @@ In-process asyncio tasks, status in the database, progress over SSE (`AGENTS.md`
 ## Postponed by the owner on 2026-12-13
 
 ### Design steps 6–8 of `outline-and-assist.md`
-Still postponed, and since 2026-12-14 split between the core and the extensions (`extension-points.md` section 1.1):
-- **Core:** `guide` with the genre decision lists; the router's `avoid`; `web_search` on a request with the `search` usage unit and citations. The last two are cut when the first extension needs them.
-- **Extension, not built in this repository:** `review_logic`, `review_period`, reconcile, `verify_idea`, `verify_online`.
+Still postponed, and since 2026-12-19 all core (`extension-points.md` section 1.1):
+- `guide` with the genre decision lists.
+- The router's `avoid` (task A1), cut before the second reviewer. `web_search` on a request with the `search` usage unit and citations, cut with `verify_online`.
+- `review_logic`, `review_period`, reconcile, `verify_idea`, `verify_online`: designed with the review of a scene's text, which comes first (tasks 110 and 111), so that there is one set of reviewers.
 
 ### Organisations and team work
 Not built now. No change is made to ownership or to the metering tables in preparation: every owned row keeps one user as its owner. When the owner reopens this, it starts with a design in this repository (`extension-points.md` section 6).
 
 ### Storyboard, image, audio, video
-Extensions since 2026-12-14; not built in this repository. The model-layer capabilities they need ("Other capabilities" below) are core.
+Core since 2026-12-19, with the model-layer capabilities they need ("Other capabilities" below). Still not started in this phase (owner, 2026-12-13); one design each when the owner reopens them.
 
 ## Later
 
@@ -135,13 +136,28 @@ An extension, outside this repository, attached through the `Payer` interface. I
 ### Other capabilities
 Image, audio, video, 3D adapters and their units (`image`, `second`).
 
+## Decision made on 2026-12-19: no feature locks
+
+By the owner. Recorded in `docs/design/extension-points.md` sections 1 and 9 and `docs/design/personal-edition.md` section 1.1; it replaces the two rounds of 2026-12-14 below wherever they differ.
+
+- **Every feature one writer can use is built in this repository**, for use with the writer's own model keys: AI review, automatic checking against the ledger, the AI crew, learning style and preferences, translation, advanced screenplay work, storyboard, images, comics, audio, video.
+- **Payment covers only** the web edition's convenience and the AI usage it supplies, teams with administrators and compliance, a commercial licence for organisations that run Inkstage on their own server, and support. Those parts are extensions and are not built here.
+- Nothing here checks a feature state, a plan or a balance, as before.
+
+By the architect, in the same round:
+
+- The review of a scene's text is the first of these features: [Task 110](110-review-logic.md) (backend, architect final review), then [Task 111](111-web-review.md) (screen). The setting reviewer, the second reviewer with reconciliation and the director follow as their own tasks.
+- Order against the open boundary tasks: 110 merges before the migration baseline (P5); neither 110 nor 111 waits for P4, Y3 or A1; A1 is cut before the second reviewer.
+- The "Review independence" and "Cost defaults" sections further down are working constraints again, for the second reviewer and the crew when they are designed here.
+- Not changed: `AGENTS.md` rule 4 and `extension-points.md` section 7, rule 3 (no account reads another's creative content). Administration and compliance on a deployment with several accounts are extension work, and any change to those rules is a task of its own that waits for the owner.
+
 ## Decisions made on 2026-12-14, second round
 
 By the owner, later the same day, replacing the first round where they differ. Recorded in `docs/design/personal-edition.md`, and only there:
 
 - This repository is the **personal edition**: one person, their own computer, their own keys, no registration, roles or permissions. Accounts for several people and teams belong to the web edition.
 - Earlier wording does not bind, because there are no users. What is written now must be true.
-- The screenplay as merged stays in the personal edition. Advanced screenplay work, storyboard and later media are extensions. Moving the existing screenplay out was considered and not taken.
+- The screenplay as merged stays in the personal edition. Advanced screenplay work, storyboard and later media are extensions *(replaced on 2026-12-19: they are core)*. Moving the existing screenplay out was considered and not taken.
 - The core stays AGPL.
 
 By the architect: one owner behind one identity interface, with isolation, sessions and the append-only mechanism kept whole; how the app opens without sign-in and what protects it; one migration baseline, once, before the first release; one page about the web edition. Tasks P1–P5 are in section 8 of that document.
@@ -153,11 +169,11 @@ Consequences for older entries in this file:
 
 ## Decisions made on 2026-12-14, first round
 
-By the owner: Inkstage is open core. The decisions and the two lists are in `docs/design/extension-points.md` sections 1 and 9, and only there. In short: everything merged stays in this repository under the AGPL, and is never locked on the desktop package or a self-hosted server; the manual story ledger will be built here; AI review, automatic checking, learning, translation, media outputs and what a hosted service needs are extensions in a private repository, offered only on the official hosted service.
+By the owner: Inkstage is open core. The decisions and the two lists are in `docs/design/extension-points.md` sections 1 and 9, and only there. In short: everything merged stays in this repository under the AGPL, and is never locked on the desktop package or a self-hosted server; the manual story ledger will be built here; what a hosted service needs is an extension in a private repository. *Replaced on 2026-12-19:* this round also placed AI review, automatic checking, learning, translation and media outputs in extensions offered only on the hosted service; they are core now (see the decision of 2026-12-19 above).
 
 By the architect, in the same round: the placement of the work the owner did not name one by one (`extension-points.md` sections 1.1 and 9); how an extension's screens join the web app (section 12); the changes to the extension interface (sections 2, 4, 5, 10, 11 and 13). `story-layer.md` section 12 and the notes in `outline-and-assist.md` follow from them.
 
-The designs of extensions are not kept in this repository. Two sections further down, "Review independence" and "Cost defaults", were written for the crew and the review panel, which are now extensions: their content stays as a record of the 2026-12-06 decisions, and the working design moves with the features. The per-scene budget and the estimate before a run are built in the core and stay.
+The designs of extensions are not kept in this repository. Two sections further down, "Review independence" and "Cost defaults", were written for the crew and the review panel; since 2026-12-19 those are core again and the two sections apply to their designs here. The per-scene budget and the estimate before a run are built in the core and stay.
 
 ## Decisions made on 2026-12-13
 

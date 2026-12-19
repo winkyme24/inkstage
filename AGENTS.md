@@ -10,7 +10,9 @@ Inkstage (墨台) is a writing workshop for fiction. **This repository is its pe
 
 The personal edition has **one owner**. It has no registration, roles, permissions or account management, and none are to be added here.
 
-An official **web edition** is built in a separate private repository as closed extensions on this same core: accounts for several people, review by several AI reviewers, automatic checking, the AI crew, learning, translation, advanced screenplay work, storyboard and other media, and its own billing. They are **not built here**; do not add them or their stubs. The personal edition mentions the web edition on one page and nowhere else. Which side a piece of work belongs to, and the only ways an extension may attach, are in `docs/design/extension-points.md`. The core never imports an extension, and no core route, screen or tool checks a feature state, a plan or a balance.
+**Every feature one writer can use is built here** (owner, 2026-12-19), for use with the writer's own model keys: AI review, automatic checking against the ledger, the AI crew, learning style and preferences, translation, advanced screenplay work, storyboard and other media. Each is built from its own design and task; do not add one, or a stub for one, without a task.
+
+An official **web edition** is built in a separate private repository as closed extensions on this same core. They hold only what one writer alone has no use for: accounts for several people, teams, administration and compliance, the service's own billing and operation, and licence checking for organisations. Those are **not built here**; do not add them or their stubs. The personal edition mentions the web edition on one page and nowhere else. Which side a piece of work belongs to, and the only ways an extension may attach, are in `docs/design/extension-points.md`. The core never imports an extension, and no core route, screen or tool checks a feature state, a plan or a balance.
 
 ## Workflow
 

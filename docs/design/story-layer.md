@@ -14,7 +14,7 @@
 >
 > 2026-12-14 所有者决定后的裁定（第 12 节）：**账本由作者亲手记，做在公开核心里**；"谁知道什么"、欠的债、吃书的影响范围，都是从作者记下的内容里查出来的，也在核心。**让模型自动提出记账内容（抽取）、自动核对正文与账本、AI 演员**属于私有扩展，不在这个仓库里做。表结构不变。抽取实验不再把守这几张表，改为把守扩展里的自动抽取。
 
-Status: **approved** (PR #4, merged 2026-12-06, after the owner's review of that day). Author: architect. Amended on 2026-12-13 by section 11; the minimal workbench that section allows is designed in `scene-workbench.md`. Amended on 2026-12-14 by section 12: the ledger is kept by hand in the core, and extraction, automatic checks and actors are extensions. Built so far: step 1 of section 9 (`entities`, `entity_revisions`, project settings and rules, `ideas`). No scene, fact or knowledge table exists yet.
+Status: **approved** (PR #4, merged 2026-12-06, after the owner's review of that day). Author: architect. Amended on 2026-12-13 by section 11; the minimal workbench that section allows is designed in `scene-workbench.md`. Amended on 2026-12-14 by section 12: the ledger is kept by hand in the core, and extraction, automatic checks and actors are extensions. **Amended on 2026-12-19:** the owner decided that every feature one writer can use is core, so extraction, automatic checks, actors and the model's judgement of stale references are core as well (`extension-points.md` section 1.1); where section 12 says "extension, not built in this repository", read "core, planned, after the ledger kept by hand". Built so far: step 1 of section 9 (`entities`, `entity_revisions`, project settings and rules, `ideas`). No scene, fact or knowledge table exists yet.
 
 All examples are invented. No user manuscript content appears in this repository (`AGENTS.md` rule 1).
 
