@@ -131,13 +131,17 @@ class ReviewFindingOutput(BaseModel):
     working: bool = False
 
 
+type ReviewOffsetUnit = Literal["unicode_code_point"]
+type ReviewBrowserOffsetUnit = Literal["utf16_code_unit"]
+
+
 class ReviewRunContents(BaseModel):
     manifest: dict[str, object]
     prompt_versions: dict[str, int]
     options: dict[str, object]
     independence: str
-    offset_unit: Literal["unicode_code_point"] = "unicode_code_point"
-    browser_offset_unit: Literal["utf16_code_unit"] = "utf16_code_unit"
+    offset_unit: ReviewOffsetUnit = "unicode_code_point"
+    browser_offset_unit: ReviewBrowserOffsetUnit = "utf16_code_unit"
     findings: list[ReviewFindingOutput]
 
 

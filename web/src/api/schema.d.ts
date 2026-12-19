@@ -3906,6 +3906,8 @@ export interface components {
             state: components["schemas"]["State"];
             title: components["schemas"]["Title"];
         };
+        /** @constant */
+        ReviewBrowserOffsetUnit: "utf16_code_unit";
         /** ReviewChangeFinding */
         ReviewChangeFinding: {
             state: components["schemas"]["ReviewFindingState"];
@@ -3979,6 +3981,8 @@ export interface components {
         };
         /** @enum {string} */
         ReviewFindingState: "open" | "ignored" | "fixed";
+        /** @constant */
+        ReviewOffsetUnit: "unicode_code_point";
         /** ReviewOwnKeysPreview */
         ReviewOwnKeysPreview: {
             /** Available */
@@ -4095,12 +4099,8 @@ export interface components {
             /** Action Id */
             action_id: string | null;
             amount: components["schemas"]["Amount"] | null;
-            /**
-             * Browser Offset Unit
-             * @default utf16_code_unit
-             * @constant
-             */
-            browser_offset_unit: "utf16_code_unit";
+            /** @default utf16_code_unit */
+            browser_offset_unit: components["schemas"]["ReviewBrowserOffsetUnit"];
             /** Counts */
             counts: {
                 [key: string]: unknown;
@@ -4129,12 +4129,8 @@ export interface components {
             manifest: {
                 [key: string]: unknown;
             };
-            /**
-             * Offset Unit
-             * @default unicode_code_point
-             * @constant
-             */
-            offset_unit: "unicode_code_point";
+            /** @default unicode_code_point */
+            offset_unit: components["schemas"]["ReviewOffsetUnit"];
             /** Options */
             options: {
                 [key: string]: unknown;
@@ -4206,12 +4202,8 @@ export interface components {
         ReviewRunDetail: {
             /** Action Id */
             action_id: string | null;
-            /**
-             * Browser Offset Unit
-             * @default utf16_code_unit
-             * @constant
-             */
-            browser_offset_unit: "utf16_code_unit";
+            /** @default utf16_code_unit */
+            browser_offset_unit: components["schemas"]["ReviewBrowserOffsetUnit"];
             /** Cost Usd */
             cost_usd: string | null;
             /** Counts */
@@ -4244,12 +4236,8 @@ export interface components {
             manifest: {
                 [key: string]: unknown;
             };
-            /**
-             * Offset Unit
-             * @default unicode_code_point
-             * @constant
-             */
-            offset_unit: "unicode_code_point";
+            /** @default unicode_code_point */
+            offset_unit: components["schemas"]["ReviewOffsetUnit"];
             /** Options */
             options: {
                 [key: string]: unknown;

@@ -7565,6 +7565,10 @@
         "title": "ResolvedProposal",
         "type": "object"
       },
+      "ReviewBrowserOffsetUnit": {
+        "const": "utf16_code_unit",
+        "type": "string"
+      },
       "ReviewChangeFinding": {
         "additionalProperties": false,
         "properties": {
@@ -7737,6 +7741,10 @@
           "ignored",
           "fixed"
         ],
+        "type": "string"
+      },
+      "ReviewOffsetUnit": {
+        "const": "unicode_code_point",
         "type": "string"
       },
       "ReviewOwnKeysPreview": {
@@ -8014,10 +8022,8 @@
             ]
           },
           "browser_offset_unit": {
-            "const": "utf16_code_unit",
-            "default": "utf16_code_unit",
-            "title": "Browser Offset Unit",
-            "type": "string"
+            "$ref": "#/components/schemas/ReviewBrowserOffsetUnit",
+            "default": "utf16_code_unit"
           },
           "counts": {
             "additionalProperties": true,
@@ -8086,10 +8092,8 @@
             "type": "object"
           },
           "offset_unit": {
-            "const": "unicode_code_point",
-            "default": "unicode_code_point",
-            "title": "Offset Unit",
-            "type": "string"
+            "$ref": "#/components/schemas/ReviewOffsetUnit",
+            "default": "unicode_code_point"
           },
           "options": {
             "additionalProperties": true,
@@ -8307,10 +8311,8 @@
             "title": "Action Id"
           },
           "browser_offset_unit": {
-            "const": "utf16_code_unit",
-            "default": "utf16_code_unit",
-            "title": "Browser Offset Unit",
-            "type": "string"
+            "$ref": "#/components/schemas/ReviewBrowserOffsetUnit",
+            "default": "utf16_code_unit"
           },
           "cost_usd": {
             "anyOf": [
@@ -8394,10 +8396,8 @@
             "type": "object"
           },
           "offset_unit": {
-            "const": "unicode_code_point",
-            "default": "unicode_code_point",
-            "title": "Offset Unit",
-            "type": "string"
+            "$ref": "#/components/schemas/ReviewOffsetUnit",
+            "default": "unicode_code_point"
           },
           "options": {
             "additionalProperties": true,

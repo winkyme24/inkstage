@@ -13,6 +13,13 @@
       "adapted": "已改编",
       "prose_changed": "正文已变更"
     },
+    "ReviewOffsetUnit": { "unicode_code_point": "Unicode 码点" },
+    "ReviewBrowserOffsetUnit": { "utf16_code_unit": "UTF-16 码元" },
+    "ReviewFindingState": {
+      "open": "待处理",
+      "ignored": "已忽略",
+      "fixed": "已修改"
+    },
     "FindingGapKind": { "gap": "空缺" },
     "FindingRuleKind": { "rule": "项目规则" },
     "EstimateSource": {
