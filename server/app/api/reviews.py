@@ -1,5 +1,4 @@
 import re
-from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
@@ -21,27 +20,23 @@ from app.core.auth import CurrentUser
 from app.core.download_tickets import DownloadTickets
 from app.core.errors import AppError, error_message
 from app.db.base import utc_now
-from app.db.models import Project, Scene
+from app.db.models import Project
 from app.db.models.reviews import ACTIVE, ReviewFinding, ReviewRun
 from app.db.session import SessionDependency, WriteSession, begin_read_snapshot
 from app.db.types import nusd_to_usd_str
 from app.services.projects import project_repository
+from app.services.review.context import TextState, current_text, review_source, source
 from app.services.review.limits import MAX_TOKENS, ReviewFindingState
+from app.services.review.references import visible_references
 from app.services.review.runs import (
     ReviewJob,
     enqueue,
     estimate_review,
     findings,
     runs,
-    source,
 )
-from app.services.review.storage import (
-    clear_findings,
-    visible_references,
-    without_quote,
-)
+from app.services.review.storage import clear_findings, without_quote
 from app.services.scene_context_data import ContextSize
-from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
 
 router = APIRouter(prefix="/api")
@@ -359,33 +354,6 @@ async def review(
     return project, run
 
 
-@dataclass(frozen=True)
-class TextState:
-    chosen: bool
-    working: bool
-    erased: bool
-
-
-async def current_text(
-    session: AsyncSession,
-    project: Project,
-    run: ReviewRun,
-) -> TextState:
-    store = SceneStore(session, project)
-    scene: Scene = await store.all.get(run.scene_id)
-    versions = SceneVersions(store)
-    version = await versions.generation_base(run.scene_id, run.version_id)
-    erased = run.erased_at is not None or version.erased_at is not None
-    if scene.deleted_at is not None or version.erased_at is not None:
-        return TextState(chosen=False, working=False, erased=erased)
-    draft = await versions.get_draft(run.scene_id)
-    return TextState(
-        chosen=scene.chosen_version_id == run.version_id,
-        working=draft is not None and draft.text_hash == version.text_hash,
-        erased=erased,
-    )
-
-
 def reference_rows(rows: list[ReviewFinding]) -> list[dict[str, object]]:
     return [ref for row in rows for ref in row.refs]
 
@@ -400,7 +368,7 @@ async def read_review(
 ) -> ReviewRunDetail | ReviewPayerRunDetail:
     await begin_read_snapshot(session)
     project, run = await review(session, user.id, project_id, run_id)
-    text = await current_text(session, project, run)
+    text = await current_text(SceneStore(session, project), run)
     rows = await findings(session, project, run.id).list(
         order_by=(ReviewFinding.position.asc(),)
     )
@@ -465,7 +433,7 @@ async def change_finding(
     )
     return finding_output(
         row,
-        await current_text(session, project, run),
+        await current_text(SceneStore(session, project), run),
         await visible_references(session, project, row.refs),
     )
 
@@ -556,9 +524,7 @@ async def export_review(
     project, run = await review(session, user.id, project_id, run_id)
     tickets: DownloadTickets = request.app.state.download_tickets
     tickets.consume(request)
-    version = await SceneVersions(SceneStore(session, project)).generation_base(
-        run.scene_id, run.version_id
-    )
+    _, version = await review_source(SceneStore(session, project), run)
     erased = run.erased_at is not None or version.erased_at is not None
 
     def label(key: str) -> str:

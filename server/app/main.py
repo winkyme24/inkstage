@@ -131,7 +131,10 @@ def create_app(
                         await interrupt_stale_runs(
                             session, settle_pending=has_pending, payers=meter.payers
                         )
-                    if has_reviews:
+                    # A downgrade can remove review tables after startup.
+                    if has_reviews and await (await session.connection()).run_sync(
+                        lambda conn: inspect(conn).has_table("review_runs")
+                    ):
                         await recover_reviews(
                             session,
                             (await session.scalars(select(User.id))).all(),

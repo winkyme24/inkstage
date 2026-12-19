@@ -4,7 +4,7 @@ from uuid import UUID
 
 from app.ai.types import Message, TextBlock, TextRequest
 from app.core.errors import AppError
-from app.db.models import SceneVersion
+from app.db.models import ReviewRun, Scene, SceneVersion
 from app.services.assist.tools import read_prompt
 from app.services.scene_context import read_scene_context
 from app.services.scene_context_data import (
@@ -15,7 +15,8 @@ from app.services.scene_context_data import (
     StandardBlock,
 )
 from app.services.scene_context_limits import block
-from app.services.scenes import SceneStore
+from app.services.scene_versions import SceneVersions
+from app.services.scenes import SceneStore, check_revision
 
 from .limits import MAX_TOKENS, TEXT_LIMIT, TEXT_WARNING, lengths
 from .output import ReviewMaterial, output_schema
@@ -157,3 +158,56 @@ async def prepare(
         "long_text_warning": len(text) > TEXT_WARNING,
     }
     return Prepared(request, material, manifest, context.preview)
+
+
+async def source(
+    store: SceneStore,
+    scene_id: UUID,
+    version_id: UUID | None,
+    draft_revision: int | None,
+) -> Prepared:
+    versions = SceneVersions(store)
+    if version_id is not None:
+        version = await versions.get_version(scene_id, version_id)
+        return await prepare(store, scene_id, version_text(version), version)
+    assert draft_revision is not None
+    draft = await versions.get_draft(scene_id)
+    check_revision(draft.revision if draft is not None else 0, draft_revision)
+    if draft is None:
+        raise AppError("not_found", 404)
+    return await prepare(store, scene_id, draft.text, None)
+
+
+async def check_source(store: SceneStore, run: ReviewRun) -> None:
+    await SceneVersions(store).get_version(run.scene_id, run.version_id)
+
+
+async def review_source(
+    store: SceneStore, run: ReviewRun
+) -> tuple[Scene, SceneVersion]:
+    scene = await store.all.get(run.scene_id)
+    version = await SceneVersions(store).generation_base(run.scene_id, run.version_id)
+    return scene, version
+
+
+@dataclass(frozen=True)
+class TextState:
+    chosen: bool
+    working: bool
+    erased: bool
+
+
+async def current_text(
+    store: SceneStore,
+    run: ReviewRun,
+) -> TextState:
+    scene, version = await review_source(store, run)
+    erased = run.erased_at is not None or version.erased_at is not None
+    if scene.deleted_at is not None or version.erased_at is not None:
+        return TextState(chosen=False, working=False, erased=erased)
+    draft = await SceneVersions(store).get_draft(run.scene_id)
+    return TextState(
+        chosen=scene.chosen_version_id == run.version_id,
+        working=draft is not None and draft.text_hash == version.text_hash,
+        erased=erased,
+    )

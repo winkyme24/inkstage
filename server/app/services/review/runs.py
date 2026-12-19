@@ -25,13 +25,14 @@ from app.services.projects import (
     project_writer,
 )
 from app.services.runner import Runner
-from app.services.scene_versions import SceneVersions, save_scene_draft_version
-from app.services.scenes import SceneStore, check_revision
+from app.services.scene_versions import save_scene_draft_version
+from app.services.scenes import SceneStore
 
-from .context import Prepared, prepare, prompt_versions, version_text
+from .context import Prepared, check_source, prompt_versions, review_source, source
 from .limits import ACTION, ROLE
 from .output import CheckedOutput, check_output
-from .storage import visible_references, without_quote
+from .references import visible_references
+from .storage import without_quote
 
 logger = logging.getLogger(__name__)
 TIER: Final = "strong"
@@ -47,24 +48,6 @@ def findings(
     return ProjectChildRepository(
         session, ReviewFinding, project, ReviewFinding.run_id == run_id
     )
-
-
-async def source(
-    store: SceneStore,
-    scene_id: UUID,
-    version_id: UUID | None,
-    draft_revision: int | None,
-) -> Prepared:
-    versions = SceneVersions(store)
-    if version_id is not None:
-        version = await versions.get_version(scene_id, version_id)
-        return await prepare(store, scene_id, version_text(version), version)
-    assert draft_revision is not None
-    draft = await versions.get_draft(scene_id)
-    check_revision(draft.revision if draft is not None else 0, draft_revision)
-    if draft is None:
-        raise AppError("not_found", 404)
-    return await prepare(store, scene_id, draft.text, None)
 
 
 async def estimate_review(
@@ -334,10 +317,7 @@ class ReviewJob:
             if run.status != "queued":
                 return None
             store = SceneStore(session, project)
-            version = await SceneVersions(store).get_version(
-                run.scene_id, run.version_id
-            )
-            return await prepare(store, run.scene_id, version_text(version), version)
+            return await source(store, run.scene_id, run.version_id, None)
 
     async def open(self, prepared: Prepared) -> UUID | None:
         async with project_writer(
@@ -350,9 +330,7 @@ class ReviewJob:
             run = await repo.get(self.run_id, for_update=True)
             if run.status != "queued":
                 return None
-            await SceneVersions(SceneStore(session, project)).get_version(
-                run.scene_id, run.version_id
-            )
+            await check_source(SceneStore(session, project), run)
             ai = self.ai
             payers = ai.meter.payers
             payer = await choose_payer(session, self.owner, payers, run.payer)
@@ -425,10 +403,7 @@ class ReviewJob:
                 )
                 return
             store = SceneStore(session, project)
-            scene = await store.all.get(run.scene_id)
-            version = await SceneVersions(store).generation_base(
-                run.scene_id, run.version_id
-            )
+            scene, version = await review_source(store, run)
             if scene.deleted_at is not None or version.erased_at is not None:
                 await close(
                     repo,
