@@ -462,11 +462,17 @@ for (const locale of ["zh-CN", "en"] as const) {
       await expect(page.getByText(beforeGap, { exact: false })).toBeVisible();
       await page.getByRole("checkbox", { name: labels.fixAnchor }).check();
       await choose(labels.adopt);
+      const settledDialog = page.getByRole("dialog", {
+        name: labels.confirmAdoption,
+      });
       await expect(
-        page.getByRole("dialog").getByText(labels.confirmFixAnchor),
+        settledDialog.getByText(labels.confirmFixAnchor),
       ).toBeVisible();
       await capture(page, locale, "confirm-settled-anchor");
+      // Escape is ignored while the confirmation refreshes the outline.
+      await expect(settledDialog).not.toHaveAttribute("aria-busy", "true");
       await page.keyboard.press("Escape");
+      await expect(settledDialog).toBeHidden();
       await page.getByRole("checkbox", { name: labels.fixAnchor }).uncheck();
       await choose(labels.adopt);
       const placementDialog = page.getByRole("dialog");
