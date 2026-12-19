@@ -264,7 +264,6 @@ function TransferContent({
           </Notice>
           {storesProjectData && <p>{t("transfer:extensionExport")}</p>}
         </div>
-        <p>{t("review:transferNotice")}</p>
         {!options ? (
           <div className={styles.download}>
             <p id={selectionHint}>
@@ -287,6 +286,7 @@ function TransferContent({
             options={options}
           />
         )}
+        <p>{t("review:transferNotice")}</p>
       </section>
       <section className={styles.section} aria-labelledby="transfer-import">
         <h2 id="transfer-import">{t("transfer:import")}</h2>
